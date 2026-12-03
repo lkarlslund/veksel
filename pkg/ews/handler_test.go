@@ -368,7 +368,8 @@ func TestCreateItemSendDispositionSubmitsMIME(t *testing.T) {
 	raw := []byte("From: alice@example.test\r\nTo: bob@example.test\r\nSubject: EWS\r\n\r\nhello")
 	operation := `<m:CreateItem MessageDisposition="SendAndSaveCopy"><m:Items><t:Message><t:MimeContent>` + base64.StdEncoding.EncodeToString(raw) + `</t:MimeContent></t:Message></m:Items></m:CreateItem>`
 	response := ewsRequest(t, handler, operation)
-	if response.Code != http.StatusOK || string(submitted) != string(raw) || !strings.Contains(response.Body.String(), "CreateItemResponse") {
+	// The server completes the Date and Message-ID the client left out.
+	if response.Code != http.StatusOK || !strings.HasSuffix(string(submitted), string(raw)) || !strings.Contains(string(submitted), "\r\nMessage-ID: <") || !strings.Contains(response.Body.String(), "CreateItemResponse") {
 		t.Fatalf("status=%d submitted=%q body=%s", response.Code, submitted, response.Body.String())
 	}
 }

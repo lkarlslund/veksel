@@ -449,21 +449,27 @@ func (h *Handler) createItem(ctx context.Context, access service.AccessContext, 
 			messages = append(messages, responseMessage{body: `<m:Items/>`, err: h.respondToMeeting(ctx, access, op, input)})
 			continue
 		}
-		data, headers, err := encodeEWSItem(input)
+		sending := disposition == "sendonly" || disposition == "sendandsavecopy"
+		message, err := h.composeItem(ctx, access, input, sending)
+		if errors.Is(err, errItemNotFound) || errors.Is(err, store.ErrNotFound) {
+			messages = append(messages, responseMessage{err: errItemNotFound})
+			continue
+		}
 		if err != nil {
 			messages = append(messages, responseMessage{err: fmt.Errorf("%w: %v", errEWSInvalidProperty, err)})
 			continue
 		}
-		if disposition == "sendonly" || disposition == "sendandsavecopy" {
+		if sending {
 			if h.submit == nil {
 				messages = append(messages, responseMessage{err: errSubmissionUnavailable})
 				continue
 			}
 			// Submission files the Sent copy itself.
-			if err := h.submit(ctx, access.Actor.ID, data); err != nil {
+			if err := h.submit(ctx, access.Actor.ID, message.data); err != nil {
 				messages = append(messages, responseMessage{err: fmt.Errorf("%w: %v", errSubmissionFailed, err)})
 				continue
 			}
+			h.markAnswered(ctx, access, message)
 			messages = append(messages, responseMessage{body: `<m:Items/>`})
 			continue
 		}
@@ -471,7 +477,7 @@ func (h *Handler) createItem(ctx context.Context, access service.AccessContext, 
 			messages = append(messages, responseMessage{err: folderErr})
 			continue
 		}
-		item, err := h.space.CreateItem(ctx, access, folder.ID, service.ItemInput{Data: data, Headers: headers})
+		item, err := h.space.CreateItem(ctx, access, folder.ID, service.ItemInput{Data: message.data, Headers: message.headers})
 		if err != nil {
 			messages = append(messages, responseMessage{err: err})
 			continue
@@ -777,34 +783,6 @@ func ewsImportance(headers map[string]string) string {
 	default:
 		return "Normal"
 	}
-}
-
-func encodeEWSItem(input *node) ([]byte, map[string]string, error) {
-	if encoded := input.descendantText("MimeContent"); encoded != "" {
-		data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
-		if err != nil {
-			return nil, nil, fmt.Errorf("invalid MIME content: %w", err)
-		}
-		return data, model.ParseItemHeaders(data), nil
-	}
-	headers := map[string]string{"Subject": input.descendantText("Subject")}
-	if from := input.descendantText("EmailAddress"); from != "" {
-		headers["From"] = from
-	}
-	importance, err := service.NormalizeMailImportance(service.MailImportance(input.descendantText("Importance")))
-	if err != nil {
-		return nil, nil, err
-	}
-	service.SetMailImportanceHeaders(headers, importance)
-	body := input.descendantText("Body")
-	var raw strings.Builder
-	for key, value := range headers {
-		if value != "" {
-			raw.WriteString(key + ": " + strings.ReplaceAll(value, "\r", "") + "\r\n")
-		}
-	}
-	raw.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body)
-	return []byte(raw.String()), headers, nil
 }
 
 type ewsItemFieldUpdate struct {
@@ -1395,7 +1373,11 @@ func (h *Handler) sendDraft(ctx context.Context, access service.AccessContext, i
 	if h.submit == nil {
 		return errSubmissionUnavailable
 	}
-	if err := h.submit(ctx, access.Actor.ID, item.Data); err != nil {
+	data, err := service.CompleteOutgoing(item.Data, h.loadProfile(ctx, access.Actor.ID).sender())
+	if err != nil {
+		return fmt.Errorf("%w: %v", errSubmissionFailed, err)
+	}
+	if err := h.submit(ctx, access.Actor.ID, data); err != nil {
 		return fmt.Errorf("%w: %v", errSubmissionFailed, err)
 	}
 	// The message is on its way: a failure to remove the draft must not be
