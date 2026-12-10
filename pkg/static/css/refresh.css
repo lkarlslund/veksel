@@ -536,3 +536,11 @@ html[data-color-scheme] dialog .dialog-actions .btn-danger:hover { color:#fff; b
 
 .sync-detail-reread { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:.6rem 0; }
 .sync-detail-reread small { color:var(--text-secondary); }
+
+/* Sign-in page */
+body[data-page="login"] .login-brand { display:flex; align-items:center; gap:.75rem; margin-bottom:.75rem; }
+body[data-page="login"] .login-brand h1 { margin:0; }
+body[data-page="login"] .form-group { margin-bottom:1rem; }
+body[data-page="login"] .form-group label { display:block; margin-bottom:.35rem; }
+body[data-page="login"] .login-actions { display:flex; justify-content:center; margin-top:1.5rem; }
+body[data-page="login"] .login-actions .btn { min-width:10rem; padding:.6rem 1.5rem; font-size:.9rem; }
