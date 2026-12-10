@@ -247,3 +247,39 @@ func TestProviderReconfiguresACMELive(t *testing.T) {
 		t.Fatal("ACME handshake succeeded after ACME was disabled")
 	}
 }
+
+// A handshake for a name without its own certificate gets the listener's
+// certificate instead of a TLS alert, except an ACME TLS-ALPN challenge.
+func TestProviderACMEFallsBackToListenerCertificate(t *testing.T) {
+	ts := testProviderStore(t)
+	provider, err := New(ts, &config.Config{AcmeEnabled: true, AcmeAcceptTOS: true, AcmeDomains: "mail.example.test", AcmeDirectoryURL: "https://acme.invalid/directory"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM, keyPEM := testCertificate(t, "mail.example.test")
+	cache := StoreCache{Store: ts.Store()}
+	for _, key := range []string{"mail.example.test", "mail.example.test+rsa"} {
+		if err := cache.Put(t.Context(), key, []byte(keyPEM+certPEM)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config, err := provider.TLSConfig(t.Context(), "acme:mail.example.test", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", "mail.example.test", "mx.example.net"} {
+		cert, err := config.GetCertificate(&tls.ClientHelloInfo{ServerName: name})
+		if err != nil {
+			t.Fatalf("server name %q: %v", name, err)
+		}
+		if cert.Leaf == nil {
+			cert.Leaf, _ = x509.ParseCertificate(cert.Certificate[0])
+		}
+		if cert.Leaf.Subject.CommonName != "mail.example.test" {
+			t.Fatalf("server name %q got %s", name, cert.Leaf.Subject.CommonName)
+		}
+	}
+	if _, err := config.GetCertificate(&tls.ClientHelloInfo{ServerName: "mx.example.net", SupportedProtos: []string{"acme-tls/1"}}); err == nil {
+		t.Fatal("an ACME challenge for another name was answered with the listener certificate")
+	}
+}

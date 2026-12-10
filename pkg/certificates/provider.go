@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -224,6 +225,15 @@ func (p *Provider) TLSConfig(ctx context.Context, assignment, certFile, keyFile 
 				if copyHello.ServerName == "" {
 					copyHello.ServerName = domain
 				}
+				cert, err := state.manager.GetCertificate(&copyHello)
+				if err == nil || strings.EqualFold(copyHello.ServerName, domain) || slices.Contains(hello.SupportedProtos, acme.ALPNProto) {
+					return cert, err
+				}
+				// A name without a certificate of its own (not configured,
+				// or not yet issued) gets the listener's certificate rather
+				// than a failed handshake: mail senders use opportunistic
+				// TLS and accept a name mismatch, but not a TLS alert.
+				copyHello.ServerName = domain
 				return state.manager.GetCertificate(&copyHello)
 			},
 		}, nil
