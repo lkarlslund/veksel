@@ -441,3 +441,37 @@ func TestDurableFolderSpaceRejectsInvalidRequests(t *testing.T) {
 		}
 	}
 }
+
+// Creating a root folder whose name a shared mailbox already uses creates the
+// subject's own folder instead of returning the shared one.
+func TestDurableCreateRootFolderIgnoresSharedMailboxes(t *testing.T) {
+	_, ts, _ := testMailService(t)
+	base := NewFolderSpace(ts, authz.New(ts))
+	durable, err := NewDurableFolderSpace(t.Context(), ts.Store(), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobs, err := durable.CreateFolder(t.Context(), UserAccess("bob", "test"), "Arkiv", model.FolderTypeMail, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.NewPolicyStore(ts).Create(t.Context(), model.PolicyBinding{
+		Principal: model.PrincipalRef{Kind: model.PrincipalUser, ID: "alice"},
+		Resource:  model.ResourceRef{Kind: model.ResourceFolder, ID: bobs.ID},
+		Effect:    model.EffectAllow, RoleID: authz.RoleFolderViewer, Inheritance: model.InheritanceSubtree, GrantedBy: "bob",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	alice := UserAccess("alice", "test")
+	visible, err := durable.GetFolder(t.Context(), alice, bobs.ID)
+	if err != nil || visible.UserID != "bob" {
+		t.Fatalf("fixture: bob's folder not visible to alice: %+v, %v", visible, err)
+	}
+	created, err := durable.CreateFolder(t.Context(), alice, "Arkiv", model.FolderTypeMail, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.ID == bobs.ID || created.UserID != "alice" {
+		t.Fatalf("alice's Arkiv = %+v, want her own folder", created)
+	}
+}

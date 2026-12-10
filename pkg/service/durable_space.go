@@ -731,6 +731,12 @@ func (s *DurableFolderSpace) findFolder(ctx context.Context, command folderComma
 		return model.Folder{}, err
 	}
 	for _, folder := range folders {
+		// A root folder belongs to the subject; the caller also sees the
+		// root folders of mailboxes shared with it, which are never the
+		// folder this command created.
+		if command.ParentID == "" && !strings.EqualFold(folder.UserID, command.Access.Subject.ID) {
+			continue
+		}
 		if folder.ParentID == command.ParentID && strings.EqualFold(folder.Name, command.Name) {
 			return folder, nil
 		}
