@@ -2350,7 +2350,7 @@ func requiredFolderSet(folders []Folder, selected map[string]struct{}) map[strin
 // explicit existing destination folder IDs.
 func (r *Runner) PreflightFolders(ctx context.Context, destinationID string, folders []Folder, selectedIDs []string, targets map[string]string) (Preflight, error) {
 	access := service.UserAccess(destinationID, "sync-preflight")
-	destinationFolders, err := r.space.ListFolders(ctx, access, service.FolderQuery{})
+	destinationFolders, err := r.ownFolders(ctx, access, service.FolderQuery{})
 	if err != nil {
 		return Preflight{}, err
 	}
@@ -2476,6 +2476,24 @@ func setMappingDestination(mapping *FolderMapping, folder model.Folder) {
 	mapping.DestinationPath = folder.Path
 }
 
+// ownFolders lists the destination account's own folders. Folders shared
+// with the account are visible to it but never an import destination: an
+// account with access to another mailbox would otherwise match that
+// mailbox's Inbox or Sent folder.
+func (r *Runner) ownFolders(ctx context.Context, access service.AccessContext, query service.FolderQuery) ([]model.Folder, error) {
+	folders, err := r.space.ListFolders(ctx, access, query)
+	if err != nil {
+		return nil, err
+	}
+	own := folders[:0]
+	for _, folder := range folders {
+		if folder.UserID == access.Subject.ID {
+			own = append(own, folder)
+		}
+	}
+	return own, nil
+}
+
 func (r *Runner) ensureFolder(ctx context.Context, access service.AccessContext, job *Job, source Folder) (string, error) {
 	if targetID := strings.TrimSpace(job.FolderTargets[source.ID]); targetID != "" {
 		folder, err := r.space.GetFolder(ctx, access, targetID)
@@ -2490,7 +2508,7 @@ func (r *Runner) ensureFolder(ctx context.Context, access service.AccessContext,
 	}
 	mapped := ""
 	if id := job.FolderMap[source.ID]; id != "" {
-		if folder, err := r.space.GetFolder(ctx, access, id); err == nil && folder.Type == source.Type {
+		if folder, err := r.space.GetFolder(ctx, access, id); err == nil && folder.Type == source.Type && folder.UserID == access.Subject.ID {
 			if source.Special == "" || normalizeSpecialUse(folder.SpecialUse) == normalizeSpecialUse(source.Special) {
 				return id, nil
 			}
@@ -2503,7 +2521,7 @@ func (r *Runner) ensureFolder(ctx context.Context, access service.AccessContext,
 		}
 	}
 	if source.Special != "" {
-		folders, err := r.space.ListFolders(ctx, access, service.FolderQuery{Type: source.Type})
+		folders, err := r.ownFolders(ctx, access, service.FolderQuery{Type: source.Type})
 		if err != nil {
 			return "", err
 		}
