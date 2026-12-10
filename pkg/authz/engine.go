@@ -36,6 +36,9 @@ type Decision struct {
 	Allowed           bool     `json:"allowed"`
 	Reason            string   `json:"reason"`
 	MatchedBindingIDs []string `json:"matched_binding_ids,omitempty"`
+	// Administrative reports an allow that comes only from an installation
+	// or domain role, not from ownership or a grant on the resource.
+	Administrative bool `json:"administrative,omitempty"`
 }
 
 // Engine evaluates persisted policy against the resource hierarchy.
@@ -105,7 +108,7 @@ func (e *Engine) Check(ctx context.Context, req Request) (Decision, error) {
 		return Decision{}, err
 	}
 	if e.hasSystemOwner(bindings, req.Now) {
-		return Decision{Allowed: true, Reason: "system_owner"}, nil
+		return Decision{Allowed: true, Reason: "system_owner", Administrative: true}, nil
 	}
 
 	chain, err := e.resourceChain(ctx, req.Resource)
@@ -150,7 +153,7 @@ func (e *Engine) Check(ctx context.Context, req Request) (Decision, error) {
 		}
 	}
 	if len(allows) > 0 {
-		return Decision{Allowed: true, Reason: "explicit_allow", MatchedBindingIDs: allows}, nil
+		return Decision{Allowed: true, Reason: "explicit_allow", MatchedBindingIDs: allows, Administrative: administrativeOnly}, nil
 	}
 	return Decision{Reason: "default_deny"}, nil
 }

@@ -90,7 +90,10 @@ func (s *Workspace) ListFolders(ctx context.Context, actor, subject model.Princi
 		if err != nil {
 			return nil, err
 		}
-		if decision.Allowed {
+		// Another account's folder is listed when it is shared with the
+		// subject, not merely reachable through an administrative role:
+		// administrators open other mailboxes through support access.
+		if decision.Allowed && (folder.UserID == subject.ID || !decision.Administrative) {
 			visible = append(visible, folder)
 		}
 	}
