@@ -228,7 +228,9 @@ func (s *Source) getItems(ctx context.Context, ids []string, versions map[string
 		var timeout interface{ Timeout() bool }
 		oversize := errors.Is(err, errResponseTooLarge)
 		slow := errors.As(err, &timeout) && timeout.Timeout() && ctx.Err() == nil
-		if (oversize || slow || errors.As(err, &syntax)) && len(ids) > 1 {
+		var fault *faultError
+		refused := errors.As(err, &fault) && !fault.transient()
+		if (oversize || slow || refused || errors.As(err, &syntax)) && len(ids) > 1 {
 			half := len(ids) / 2
 			first, firstFailures, err := s.getItems(ctx, ids[:half], versions)
 			if err != nil {
@@ -242,6 +244,9 @@ func (s *Source) getItems(ctx context.Context, ids []string, versions map[string
 		}
 		if oversize {
 			return nil, []migration.ItemFailure{{ID: ids[0], Error: fmt.Sprintf("message is larger than %d KiB in EWS form and was not imported", s.responseMax>>10)}}, nil
+		}
+		if refused {
+			return nil, []migration.ItemFailure{{ID: ids[0], Error: "Exchange refused the message: " + fault.Error()}}, nil
 		}
 		return nil, nil, err
 	}
@@ -319,10 +324,72 @@ func (s *Source) call(ctx context.Context, operation string) (*xmlNode, error) {
 	return root, nil
 }
 
+// faultError is a SOAP fault with its EWS response code, such as
+// ErrorServerBusy, which Exchange sends with HTTP 500.
+type faultError struct {
+	code    string
+	message string
+	backoff time.Duration
+}
+
+func (e *faultError) Error() string {
+	if e.code != "" {
+		return fmt.Sprintf("%v: %s (%s)", errFault, e.message, e.code)
+	}
+	return fmt.Sprintf("%v: %s", errFault, e.message)
+}
+
+func (e *faultError) Unwrap() error { return errFault }
+
+// transient reports a fault that a later attempt may not get.
+func (e *faultError) transient() bool {
+	switch e.code {
+	case "ErrorServerBusy", "ErrorTimeoutExpired", "ErrorInternalServerTransientError", "ErrorMailboxStoreUnavailable", "ErrorConnectionFailed", "ErrorTooManyObjectsOpened":
+		return true
+	}
+	return false
+}
+
+// faultRetries bounds the attempts at a request Exchange refuses for now.
+var faultRetries = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second}
+
 // callRaw sends operation and returns the decoded envelope, failing on
 // transport errors, non-EWS responses, oversize responses and SOAP faults
-// but not on per-message response codes.
+// but not on per-message response codes. Transient faults such as
+// ErrorServerBusy are retried after Exchange's back-off.
 func (s *Source) callRaw(ctx context.Context, operation string) (*xmlNode, error) {
+	for attempt := 0; ; attempt++ {
+		root, err := s.callOnce(ctx, operation)
+		var fault *faultError
+		if !errors.As(err, &fault) || !fault.transient() || attempt >= len(faultRetries) {
+			return root, err
+		}
+		wait := max(fault.backoff, faultRetries[attempt])
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(min(wait, 2*time.Minute)):
+		}
+	}
+}
+
+// soapFault returns the fault of a SOAP envelope, or nil.
+func soapFault(root *xmlNode) *faultError {
+	fault := root.descendant("Fault")
+	if fault == nil {
+		return nil
+	}
+	result := &faultError{code: fault.descendantText("ResponseCode"), message: strings.TrimSpace(fault.descendantText("faultstring"))}
+	// ErrorServerBusy carries <t:Value Name="BackOffMilliseconds">.
+	if value := fault.descendant("Value"); value != nil && strings.EqualFold(value.attr("Name"), "BackOffMilliseconds") {
+		if milliseconds, err := strconv.Atoi(strings.TrimSpace(value.Text)); err == nil && milliseconds > 0 {
+			result.backoff = time.Duration(milliseconds) * time.Millisecond
+		}
+	}
+	return result
+}
+
+func (s *Source) callOnce(ctx context.Context, operation string) (*xmlNode, error) {
 	header := ""
 	if s.mailbox != "" {
 		header = `<s:Header><t:RequestServerVersion Version="Exchange2013"/><t:ExchangeImpersonation><t:ConnectingSID><t:PrimarySmtpAddress>` + xmlEscape(s.mailbox) + `</t:PrimarySmtpAddress></t:ConnectingSID></t:ExchangeImpersonation></s:Header>`
@@ -348,6 +415,14 @@ func (s *Source) callRaw(ctx context.Context, operation string) (*xmlNode, error
 	if len(data) > s.responseMax {
 		return nil, errResponseTooLarge
 	}
+	// Exchange sends SOAP faults, ErrorServerBusy among them, with HTTP 500.
+	if response.StatusCode == http.StatusInternalServerError {
+		if root, err := parseXML(bytes.NewReader(data)); err == nil {
+			if fault := soapFault(root); fault != nil {
+				return nil, fault
+			}
+		}
+	}
 	if err := migration.CheckSourceResponse("EWS", response, remote(), len(data), "text/xml", "application/soap+xml", "application/xml"); err != nil {
 		return nil, err
 	}
@@ -355,8 +430,8 @@ func (s *Source) callRaw(ctx context.Context, operation string) (*xmlNode, error
 	if err != nil {
 		return nil, fmt.Errorf("decode EWS response: %w", err)
 	}
-	if fault := root.descendant("Fault"); fault != nil {
-		return nil, fmt.Errorf("%w: %s", errFault, fault.descendantText("faultstring"))
+	if fault := soapFault(root); fault != nil {
+		return nil, fault
 	}
 	return root, nil
 }
