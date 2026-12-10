@@ -548,6 +548,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerTwoFactorRoutes(mux, apiRouter{h: h, mux: mux})
 	h.registerSendGuardRoutes(apiRouter{h: h, mux: mux})
 	h.registerDomainAdminRoutes(apiRouter{h: h, mux: mux})
+	h.registerSystemAdminRoutes(apiRouter{h: h, mux: mux})
 	h.registerUserAliasRoutes(apiRouter{h: h, mux: mux})
 	h.registerPGPKeyRoutes(apiRouter{h: h, mux: mux})
 }
