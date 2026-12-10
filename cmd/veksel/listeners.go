@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lkarlslund/veksel/pkg/service"
+
 	"github.com/lkarlslund/veksel/pkg/attachment"
 	"github.com/lkarlslund/veksel/pkg/authz"
 	"github.com/lkarlslund/veksel/pkg/config"
@@ -499,6 +501,10 @@ func (c *protocolControllers) smtpListeners(cfg *config.Config, serverTLS *tls.C
 		return nil, nil, errSMTPNotReady
 	}
 	authValidator := c.protocolAuthValidator(model.AppProtocolSMTP, "smtp")
+
+	// Clients sending through the web app, EWS, ActiveSync or JMAP get the
+	// limit SMTP applies.
+	service.SetMaxMessageSize(cfg.SmtpMaxMessageSize)
 
 	// SMTP listener on port 25 (STARTTLS, no implicit TLS)
 	smtpCfg := &smtp.Config{

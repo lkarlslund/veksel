@@ -232,6 +232,7 @@ func (s *server) startSubmission() error {
 		return startupError("initialize mail snooze and follow-up state", err)
 	}
 	s.cleanup.push(mailState.Start(ctx))
+	service.SetMaxMessageSize(cfg.SmtpMaxMessageSize)
 	exchangeMail := service.NewMailWithFolderSpace(ts, authz.New(ts), s.mailQueue, s.folderSpace)
 	s.exchangeMail = exchangeMail
 	s.recipientHistory = service.NewRecipientHistory(s.folderSpace)

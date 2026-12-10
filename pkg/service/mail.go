@@ -228,6 +228,9 @@ func (s *Mail) submit(ctx context.Context, actor model.PrincipalRef, request Sub
 		})
 	}
 	raw := buildMessageBytes(headers, messageBody)
+	if err := CheckMessageSize(len(raw)); err != nil {
+		return SubmissionResult{}, err
+	}
 	sentItemID, sentCreated := "", false
 	if existingSent != nil {
 		sentItemID = existingSent.ID
@@ -291,6 +294,9 @@ func (s *Mail) SubmitRaw(ctx context.Context, actor model.PrincipalRef, raw []by
 func (s *Mail) SubmitRawWithOptions(ctx context.Context, actor model.PrincipalRef, raw []byte, options RawSubmissionOptions) (SubmissionResult, error) {
 	if s.queue == nil {
 		return SubmissionResult{}, fmt.Errorf("mail queue is unavailable")
+	}
+	if err := CheckMessageSize(len(raw)); err != nil {
+		return SubmissionResult{}, err
 	}
 	message, err := mail.ReadMessage(strings.NewReader(string(raw)))
 	if err != nil {
