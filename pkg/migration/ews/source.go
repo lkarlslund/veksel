@@ -27,9 +27,13 @@ const (
 )
 
 type Config struct {
-	Endpoint   string
-	Username   string
-	Password   string
+	Endpoint string
+	Username string
+	Password string
+	// Mailbox, when set, is the primary SMTP address of the mailbox to read
+	// through Exchange impersonation: Username is then a service account
+	// holding the ApplicationImpersonation role.
+	Mailbox    string
 	HTTPClient *http.Client
 	TLSConfig  *tls.Config
 	PageSize   int
@@ -41,6 +45,7 @@ type Source struct {
 	endpoint string
 	username string
 	password string
+	mailbox  string
 	client   *http.Client
 	pageSize int
 	folders  map[string]migration.Folder
@@ -56,6 +61,10 @@ func New(cfg Config) (*Source, error) {
 	if cfg.Username == "" {
 		return nil, errors.New("EWS username is required")
 	}
+	mailbox := strings.TrimSpace(cfg.Mailbox)
+	if mailbox != "" && (strings.ContainsAny(mailbox, "<>&\"' \t\r\n") || !strings.Contains(mailbox, "@")) {
+		return nil, errors.New("EWS mailbox must be an email address")
+	}
 	if cfg.PageSize <= 0 {
 		cfg.PageSize = 100
 	}
@@ -69,11 +78,21 @@ func New(cfg Config) (*Source, error) {
 	if responseMax <= 0 {
 		responseMax = defaultMaxResponseBytes
 	}
-	return &Source{endpoint: endpoint.String(), username: cfg.Username, password: cfg.Password, client: client, pageSize: cfg.PageSize, folders: make(map[string]migration.Folder), responseMax: responseMax}, nil
+	return &Source{endpoint: endpoint.String(), username: cfg.Username, password: cfg.Password, mailbox: mailbox, client: client, pageSize: cfg.PageSize, folders: make(map[string]migration.Folder), responseMax: responseMax}, nil
 }
 
+// ID names the mailbox read, so a mailbox keeps its identity whether it is
+// read with its own credentials or through a service account.
 func (s *Source) ID() string {
-	return "ews://" + s.username + "@" + strings.TrimPrefix(strings.TrimPrefix(s.endpoint, "https://"), "http://")
+	return "ews://" + s.anchor() + "@" + strings.TrimPrefix(strings.TrimPrefix(s.endpoint, "https://"), "http://")
+}
+
+// anchor is the mailbox the requests act on.
+func (s *Source) anchor() string {
+	if s.mailbox != "" {
+		return s.mailbox
+	}
+	return s.username
 }
 func (s *Source) Close() error           { return nil }
 func (s *Source) FolderConcurrency() int { return 4 }
@@ -304,7 +323,11 @@ func (s *Source) call(ctx context.Context, operation string) (*xmlNode, error) {
 // transport errors, non-EWS responses, oversize responses and SOAP faults
 // but not on per-message response codes.
 func (s *Source) callRaw(ctx context.Context, operation string) (*xmlNode, error) {
-	body := xml.Header + `<s:Envelope xmlns:s="` + soapNS + `" xmlns:m="` + msgNS + `" xmlns:t="` + typeNS + `"><s:Body>` + operation + `</s:Body></s:Envelope>`
+	header := ""
+	if s.mailbox != "" {
+		header = `<s:Header><t:RequestServerVersion Version="Exchange2013"/><t:ExchangeImpersonation><t:ConnectingSID><t:PrimarySmtpAddress>` + xmlEscape(s.mailbox) + `</t:PrimarySmtpAddress></t:ConnectingSID></t:ExchangeImpersonation></s:Header>`
+	}
+	body := xml.Header + `<s:Envelope xmlns:s="` + soapNS + `" xmlns:m="` + msgNS + `" xmlns:t="` + typeNS + `">` + header + `<s:Body>` + operation + `</s:Body></s:Envelope>`
 	ctx, remote := migration.TraceRemote(ctx)
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, strings.NewReader(body))
 	if err != nil {
@@ -312,7 +335,7 @@ func (s *Source) callRaw(ctx context.Context, operation string) (*xmlNode, error
 	}
 	request.SetBasicAuth(s.username, s.password)
 	request.Header.Set("Content-Type", "text/xml; charset=utf-8")
-	request.Header.Set("X-AnchorMailbox", s.username)
+	request.Header.Set("X-AnchorMailbox", s.anchor())
 	response, err := s.client.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("EWS request: %w", err)

@@ -264,6 +264,9 @@ type SourceOptions struct {
 	Insecure bool   `json:"insecure,omitempty"`
 	PageSize int    `json:"page_size,omitempty"`
 	ClientID string `json:"client_id,omitempty"`
+	// Mailbox is the mailbox to read when it is not the signed-in
+	// account's own, for a service account with impersonation rights.
+	Mailbox string `json:"mailbox,omitempty"`
 }
 
 // ConnectionProfile is the non-secret portion of a source connection. It is
@@ -276,6 +279,7 @@ type ConnectionProfile struct {
 	Insecure     bool   `json:"insecure,omitempty"`
 	PageSize     int    `json:"page_size,omitempty"`
 	ClientID     string `json:"client_id,omitempty"`
+	Mailbox      string `json:"mailbox,omitempty"`
 	StateVersion int    `json:"state_version,omitempty"`
 }
 
@@ -287,6 +291,7 @@ func NewConnectionProfile(options SourceOptions) ConnectionProfile {
 		Insecure: options.Insecure,
 		PageSize: options.PageSize,
 		ClientID: options.ClientID,
+		Mailbox:  strings.TrimSpace(options.Mailbox),
 	}
 }
 
@@ -299,6 +304,7 @@ func (p ConnectionProfile) SourceOptions(password string) SourceOptions {
 		Insecure: p.Insecure,
 		PageSize: p.PageSize,
 		ClientID: p.ClientID,
+		Mailbox:  p.Mailbox,
 	}
 }
 

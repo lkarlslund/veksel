@@ -79,7 +79,7 @@ func registerEWSMigration(factories map[string]migration.SourceFactory) {
 			return nil, err
 		}
 		return ewsmigration.New(ewsmigration.Config{
-			Endpoint: endpoint, Username: options.Username, Password: options.Password, PageSize: options.PageSize,
+			Endpoint: endpoint, Username: options.Username, Password: options.Password, Mailbox: options.Mailbox, PageSize: options.PageSize,
 			HTTPClient: syncSourceNetwork.exchangeHTTPClient(&tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: options.Insecure}, 5*time.Minute), //nolint:gosec -- explicit migration option
 		})
 	}
