@@ -336,3 +336,45 @@ func TestDisabledDirectoryRefusesSignInAndSync(t *testing.T) {
 		t.Fatalf("disabled sync error = %v", err)
 	}
 }
+
+func TestProvisionAllCreatesAccountsBeforeFirstSignIn(t *testing.T) {
+	ts, service, fake := directoryFixture(t)
+	fake.set(Entry{DN: "uid=alice,dc=example,dc=test", GUID: "guid-alice", Login: "alice", DisplayName: "Alice", Addresses: []string{"alice@example.test"}}, "pw")
+	if _, err := service.Authenticate(t.Context(), "alice", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	fake.set(Entry{DN: "uid=bob,dc=example,dc=test", GUID: "guid-bob", Login: "bob", DisplayName: "Bob", Addresses: []string{"bob@example.test"}}, "")
+	fake.set(Entry{DN: "uid=carol,dc=example,dc=test", GUID: "guid-carol", Login: "carol", Disabled: true}, "")
+	if err := ts.UserStore().Create(t.Context(), "dave", "Local Dave", "local-password"); err != nil {
+		t.Fatal(err)
+	}
+	fake.set(Entry{DN: "uid=dave,dc=example,dc=test", GUID: "guid-dave", Login: "dave"}, "")
+
+	result, err := service.ProvisionAll(t.Context(), "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Entries != 4 || !slices.Equal(result.Provisioned, []string{"bob"}) || result.Existing != 1 || result.Skipped != 1 || len(result.Failed) != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	bob, err := ts.UserStore().Get(t.Context(), "bob")
+	if err != nil || bob.Source != model.UserSourceLDAP || bob.PasswordHash != "" || !bob.Enabled {
+		t.Fatalf("bob = %+v, %v", bob, err)
+	}
+	if identity, err := ts.UserStore().GetEmailAddress(t.Context(), "bob@example.test"); err != nil || identity.UserID != "bob" {
+		t.Fatalf("bob's address = %+v, %v", identity, err)
+	}
+	if _, err := ts.FolderStore().GetByPath(t.Context(), "bob", "INBOX"); err != nil {
+		t.Fatalf("bob has no inbox: %v", err)
+	}
+	if _, err := ts.UserStore().Get(t.Context(), "carol"); err == nil {
+		t.Fatal("disabled entry was provisioned")
+	}
+	if dave, _ := ts.UserStore().Get(t.Context(), "dave"); dave.Source == model.UserSourceLDAP {
+		t.Fatal("local account was taken over")
+	}
+	again, err := service.ProvisionAll(t.Context(), "admin")
+	if err != nil || len(again.Provisioned) != 0 || again.Existing != 2 {
+		t.Fatalf("second run = %+v, %v", again, err)
+	}
+}

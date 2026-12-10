@@ -273,3 +273,74 @@ func (s *Service) Start(ctx context.Context) (stop func()) {
 	}()
 	return func() { cancel(); <-done }
 }
+
+// ProvisionResult reports a ProvisionAll run.
+type ProvisionResult struct {
+	Entries     int      `json:"entries"`
+	Provisioned []string `json:"provisioned"`
+	Existing    int      `json:"existing"`
+	Skipped     int      `json:"skipped"`
+	Failed      []string `json:"failed,omitempty"`
+}
+
+// ProvisionAll creates the account of every enabled directory entry that has
+// none yet, as its first sign-in would, so mail can be delivered or imported
+// before the user signs in. Disabled entries and entries without an ID are
+// skipped; existing accounts are left to Sync.
+func (s *Service) ProvisionAll(ctx context.Context, actor string) (ProvisionResult, error) {
+	directory, settings := s.current()
+	if directory == nil {
+		return ProvisionResult{}, ErrDisabled
+	}
+	if !s.syncing.TryLock() {
+		return ProvisionResult{}, ErrSyncRunning
+	}
+	defer s.syncing.Unlock()
+	entries, err := directory.Users(ctx, MaxSyncEntries)
+	if err != nil {
+		return ProvisionResult{}, err
+	}
+	result := ProvisionResult{Entries: len(entries), Provisioned: []string{}}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		if entry.Disabled || entry.Login == "" {
+			result.Skipped++
+			continue
+		}
+		s.provision.Lock()
+		created, err := s.provisionEntry(ctx, entry, settings)
+		s.provision.Unlock()
+		switch {
+		case err != nil:
+			result.Failed = append(result.Failed, entry.Login+": "+err.Error())
+			log.Warn("directory provisioning failed", "login", entry.Login, "error", err)
+		case created:
+			result.Provisioned = append(result.Provisioned, entry.Login)
+		default:
+			result.Existing++
+		}
+	}
+	s.audit.Log(actor, "directory.provision_all", "ldap", map[string]string{
+		"entries": strconv.Itoa(result.Entries), "provisioned": strconv.Itoa(len(result.Provisioned)), "failed": strconv.Itoa(len(result.Failed)),
+	})
+	return result, nil
+}
+
+// provisionEntry creates entry's account when it has none. Callers hold
+// s.provision.
+func (s *Service) provisionEntry(ctx context.Context, entry Entry, settings Settings) (bool, error) {
+	_, found, err := s.match(ctx, entry)
+	if err != nil || found {
+		return false, err
+	}
+	user, err := s.create(ctx, entry)
+	if err != nil {
+		return false, err
+	}
+	if _, _, err := s.refresh(ctx, user, entry, settings, false); err != nil {
+		return true, err
+	}
+	return true, nil
+}

@@ -34,6 +34,10 @@ func (c *stubDirectoryControl) Sync(context.Context, string) (directory.SyncResu
 	return directory.SyncResult{OK: true, Accounts: 1}, nil
 }
 
+func (c *stubDirectoryControl) ProvisionAll(context.Context, string) (directory.ProvisionResult, error) {
+	return directory.ProvisionResult{Entries: 2, Provisioned: []string{"bob"}, Existing: 1}, nil
+}
+
 func (c *stubDirectoryControl) Test(context.Context) (directory.Diagnostic, error) {
 	return directory.Diagnostic{OK: true, Server: "ldaps://dc.example.test"}, nil
 }

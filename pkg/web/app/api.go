@@ -250,6 +250,7 @@ func (h *Handler) registerAPI(api apiRouter) {
 	api.readOnly("POST /api/v1/admin/mail-policies/simulate", h.apiAdminSimulateMailPolicy)
 	api.handle("GET /api/v1/admin/directory", h.apiAdminDirectory)
 	api.handle("POST /api/v1/admin/directory/sync", h.apiAdminDirectorySync)
+	api.handle("POST /api/v1/admin/directory/provision", h.apiAdminDirectoryProvision)
 	api.handle("POST /api/v1/admin/directory/test", h.apiAdminDirectoryTest)
 	api.handle("GET /api/v1/admin/greylisting", h.apiAdminGreylisting)
 	api.handle("POST /api/v1/admin/greylisting/allows", h.apiAdminCreateGreylistAllow)
