@@ -344,3 +344,83 @@ func TestInvalidAPIKeyDoesNotScanUsers(t *testing.T) {
 		t.Fatal("user reads were not observed")
 	}
 }
+
+// actAs performs a key-authenticated request as subject and returns its
+// status and body.
+func actAs(t *testing.T, method, endpoint, key, subject, reason, body string) (int, []byte) {
+	t.Helper()
+	request, err := http.NewRequest(method, endpoint, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set(apiKeyHeader, key)
+	request.Header.Set(actAsHeader, subject)
+	if reason != "" {
+		request.Header.Set(actReasonHeader, reason)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	data, _ := io.ReadAll(response.Body)
+	return response.StatusCode, data
+}
+
+func TestAPIKeyActsAsAccountOnlyWithScopeReasonAndPermission(t *testing.T) {
+	f := newDomainAdminFixture(t)
+	scoped := issueKey(t, f.ts, "owner", model.APIKeyScopeAPIRead, model.APIKeyScopeAPIWrite, model.APIKeyScopeAPIImpersonate)
+	plain := issueKey(t, f.ts, "owner", model.APIKeyScopeAPIRead, model.APIKeyScopeAPIWrite)
+	folders := f.server.URL + "/api/v1/workspace/folders"
+	const reason = "clean up imported folders"
+
+	if status, body := actAs(t, http.MethodGet, folders, plain, "alice", reason, ""); status != http.StatusForbidden {
+		t.Fatalf("key without api.impersonate = %d %s", status, body)
+	}
+	if status, body := actAs(t, http.MethodGet, folders, scoped, "alice", "", ""); status != http.StatusBadRequest {
+		t.Fatalf("missing reason = %d %s", status, body)
+	}
+	if status, body := actAs(t, http.MethodGet, folders, scoped, "nobody", reason, ""); status != http.StatusNotFound {
+		t.Fatalf("unknown account = %d %s", status, body)
+	}
+
+	status, body := actAs(t, http.MethodPost, folders, scoped, "alice", reason, `{"name":"Imported empty","type":"mail"}`)
+	if status != http.StatusCreated && status != http.StatusOK {
+		t.Fatalf("create folder as alice = %d %s", status, body)
+	}
+	created := decodeInto[model.Folder](t, body)
+	if created.UserID != "alice" {
+		t.Fatalf("folder created for %q, want alice", created.UserID)
+	}
+	status, body = actAs(t, http.MethodGet, folders, scoped, "alice", reason, "")
+	if status != http.StatusOK {
+		t.Fatalf("list as alice = %d %s", status, body)
+	}
+	listed := decodeInto[[]workspaceFolder](t, body)
+	found := false
+	for _, folder := range listed {
+		if folder.UserID != "alice" {
+			t.Fatalf("listing as alice returned %s's folder %s", folder.UserID, folder.Path)
+		}
+		found = found || folder.ID == created.ID
+	}
+	if !found {
+		t.Fatal("folder created as alice is missing from alice's listing")
+	}
+	if status, body := actAs(t, http.MethodDelete, folders+"/"+created.ID, scoped, "alice", reason, ""); status != http.StatusOK && status != http.StatusNoContent {
+		t.Fatalf("trash folder as alice = %d %s", status, body)
+	}
+
+	// The key's own identity is unchanged without the header.
+	if status := keyRequest(t, http.MethodGet, f.server.URL+"/api/v1/admin/administrators", scoped, ""); status != http.StatusOK {
+		t.Fatalf("key without act-as = %d", status)
+	}
+
+	audit := string(f.expect(t, f.owner, f.ownerTok, http.MethodGet, "/api/v1/admin/audit", "", http.StatusOK))
+	for _, want := range []string{`"support_access.request"`, `"target":"alice"`, reason, "POST", "DELETE", "GET"} {
+		if !strings.Contains(audit, want) {
+			t.Fatalf("audit log lacks %q: %s", want, audit)
+		}
+	}
+}

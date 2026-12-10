@@ -74,6 +74,13 @@ Account delegation and administrative impersonation are deliberately separate:
   is audited as `support_access.request` under the administrator with the
   account, route, status and reason. A delegate keeps their own settings
   while working in another mailbox.
+- An API key holding `api.impersonate` reaches the same support access one
+  request at a time: `X-Veksel-Act-As: <account>` names the account and
+  `X-Veksel-Act-Reason` (3–500 characters) is required. The key's owner must
+  hold `account.impersonate` on the account, checked per request and again by
+  the mailbox service; owner accounts stay protected. Every such request,
+  reads included, is audited as `support_access.request` under the key's
+  owner.
 - Sessions always persist both immutable `actor_id` and effective `subject_id`.
   Audit records retain the actor; changing the subject never changes who is
   accountable for the operation.
@@ -205,11 +212,14 @@ Every `/api/v1` route has one handler with two authentication front-ends:
   browser sessions, `/api/v1/events`) refuse keys.
 
 Requests without valid credentials receive `401`. Handlers then apply the same
-authorization to both front-ends; key requests act as the key's owner.
+authorization to both front-ends; key requests act as the key's owner, or as
+the account named by `X-Veksel-Act-As` for keys holding `api.impersonate`
+(see [Acting as another account](#acting-as-another-account)).
 
 Named keys are issued under user settings (`POST /api/v1/user/api-keys`).
 Everyone can issue `mcp.read` and `mcp.write` keys; only administrators can
-issue the REST scopes, and a key-authenticated caller cannot issue or rotate a
+issue the REST scopes (`api.read`, `api.write`, `keys.manage`,
+`api.impersonate`), and a key-authenticated caller cannot issue or rotate a
 key holding scopes it lacks. Named keys created before scopes existed are
 treated as `api.read` plus `keys.manage`.
 

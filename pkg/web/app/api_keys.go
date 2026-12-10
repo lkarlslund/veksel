@@ -93,7 +93,7 @@ func (h *Handler) checkRequestedAPIKeyScopes(r *http.Request, scopes []string) (
 	for _, scope := range scopes {
 		switch scope {
 		case model.APIKeyScopeMCPRead, model.APIKeyScopeMCPWrite:
-		case model.APIKeyScopeAPIRead, model.APIKeyScopeAPIWrite, model.APIKeyScopeKeysManage, model.APIKeyScopeAll:
+		case model.APIKeyScopeAPIRead, model.APIKeyScopeAPIWrite, model.APIKeyScopeKeysManage, model.APIKeyScopeAPIImpersonate, model.APIKeyScopeAll:
 			if !h.isAdmin(r.Context(), settingsUserID(r)) {
 				return http.StatusForbidden, "REST API scopes require a system administrator"
 			}

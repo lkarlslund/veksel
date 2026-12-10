@@ -2,17 +2,29 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/lkarlslund/veksel/pkg/authz"
 	"github.com/lkarlslund/veksel/pkg/model"
+	"github.com/lkarlslund/veksel/pkg/store"
 )
 
 // apiKeyHeader carries a REST API key. Unlike the session cookie, browsers
 // never attach it on their own, so key-authenticated requests need no CSRF
 // token.
 const apiKeyHeader = "X-API-Key"
+
+// actAsHeader and actReasonHeader let a key holding api.impersonate work as
+// another account for one request: support access without a browser
+// session. The reason is mandatory and every such request is audited under
+// the key's owner.
+const (
+	actAsHeader     = "X-Veksel-Act-As"
+	actReasonHeader = "X-Veksel-Act-Reason"
+)
 
 // apiAccess selects which credentials may reach a REST route.
 type apiAccess uint8
@@ -180,9 +192,50 @@ func (h *Handler) authenticateAPI(route apiRoute, next http.Handler) http.Handle
 			jsonError(w, http.StatusForbidden, "API key scope does not permit this operation")
 			return
 		}
-		ctx := withSession(r.Context(), model.Session{ActorID: credential.UserID, SubjectID: credential.UserID})
+		session := model.Session{ActorID: credential.UserID, SubjectID: credential.UserID}
+		if subjectID := r.Header.Get(actAsHeader); subjectID != "" {
+			acting, status, message := h.keySupportAccess(r, credential, subjectID, r.Header.Get(actReasonHeader))
+			if status != http.StatusOK {
+				jsonError(w, status, message)
+				return
+			}
+			session = acting
+			if safeMethod(route.Method) || route.ReadOnly {
+				// Changes are audited with their outcome by auditSupportAccess.
+				h.audit.Log(session.ActorID, "support_access.request", session.SubjectID, map[string]string{
+					"method": r.Method, "route": route.Path, "reason": session.ActingReason, "credential": "api_key:" + credential.Key.ID,
+				})
+			}
+		}
+		ctx := withSession(r.Context(), session)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, apiKeyContextKey{}, credential)))
 	})
+}
+
+// keySupportAccess authorizes a key-authenticated request to act as
+// subjectID. It needs the api.impersonate scope, a reason, and the same
+// account.impersonate permission browser support access checks; the
+// mailbox service re-checks that permission on every access.
+func (h *Handler) keySupportAccess(r *http.Request, credential apiKeyCredential, subjectID, reason string) (model.Session, int, string) {
+	if !credential.permits(model.APIKeyScopeAPIImpersonate) {
+		return model.Session{}, http.StatusForbidden, "API key scope does not permit acting as another account"
+	}
+	subjectID = strings.ToLower(strings.TrimSpace(subjectID))
+	reason = strings.TrimSpace(reason)
+	if len(reason) < 3 || len(reason) > 500 {
+		return model.Session{}, http.StatusBadRequest, actReasonHeader + " must give a reason of 3 to 500 characters"
+	}
+	actor := model.PrincipalRef{Kind: model.PrincipalUser, ID: credential.UserID}
+	if err := h.canAssumeAccount(r.Context(), actor, subjectID, authz.AccountImpersonate); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return model.Session{}, http.StatusNotFound, "account not found"
+		}
+		return model.Session{}, http.StatusForbidden, "acting as this account is not permitted"
+	}
+	return model.Session{
+		ActorID: credential.UserID, SubjectID: subjectID, ActingMode: string(authz.ActingImpersonation),
+		ActingReason: reason, ActingExpiresAt: time.Now().UTC().Add(time.Minute),
+	}, http.StatusOK, ""
 }
 
 // authenticateAPIKey resolves secret to an enabled system administrator.

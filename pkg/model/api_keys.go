@@ -22,7 +22,10 @@ const (
 	APIKeyScopeAPIRead    = "api.read"
 	APIKeyScopeAPIWrite   = "api.write"
 	APIKeyScopeKeysManage = "keys.manage"
-	APIKeyScopeAll        = "*"
+	// APIKeyScopeAPIImpersonate lets a REST key act as another account, one
+	// audited request at a time, where its owner may impersonate.
+	APIKeyScopeAPIImpersonate = "api.impersonate"
+	APIKeyScopeAll            = "*"
 )
 
 // legacyAPIKeyScopes are the capabilities of named keys created before
