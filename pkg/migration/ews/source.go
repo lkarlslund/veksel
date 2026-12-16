@@ -220,8 +220,12 @@ func (s *Source) getItems(ctx context.Context, ids []string, versions map[string
 	for _, id := range ids {
 		idXML.WriteString(`<t:ItemId Id="` + xmlEscape(id) + `"/>`)
 	}
-	// IdOnly plus MIME: AllProperties would send the body a second time.
-	request := `<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent><t:AdditionalProperties><t:FieldURI FieldURI="item:DateTimeReceived"/></t:AdditionalProperties></m:ItemShape><m:ItemIds>` + idXML.String() + `</m:ItemIds></m:GetItem>`
+	// IdOnly plus MIME: AllProperties would send the body a second time. The
+	// read and follow-up state come as MAPI properties, which every item type
+	// and Exchange version carries (message:IsRead is mail-only).
+	request := `<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent><t:AdditionalProperties><t:FieldURI FieldURI="item:DateTimeReceived"/>` +
+		`<t:ExtendedFieldURI PropertyTag="` + propMessageFlags + `" PropertyType="Integer"/><t:ExtendedFieldURI PropertyTag="` + propFlagStatus + `" PropertyType="Integer"/>` +
+		`</t:AdditionalProperties></m:ItemShape><m:ItemIds>` + idXML.String() + `</m:ItemIds></m:GetItem>`
 	root, err := s.callRaw(ctx, request)
 	if err != nil {
 		var syntax *xml.SyntaxError
@@ -303,7 +307,8 @@ func (s *Source) getItems(ctx context.Context, ids []string, versions map[string
 		if version == "" {
 			version = versions[id]
 		}
-		items = append(items, migration.Item{ID: id, Version: version, Data: data, Headers: model.ParseItemHeaders(data), InternalDate: parseTime(item.descendantText("DateTimeReceived"))})
+		items = append(items, migration.Item{ID: id, Version: version, Data: data, Headers: model.ParseItemHeaders(data), Flags: itemFlags(item),
+			InternalDate: parseTime(item.descendantText("DateTimeReceived"))})
 	}
 	for index, id := range ids {
 		if !answered[index] {
@@ -434,6 +439,38 @@ func (s *Source) callOnce(ctx context.Context, operation string) (*xmlNode, erro
 		return nil, fault
 	}
 	return root, nil
+}
+
+// MAPI properties for an item's read and follow-up state.
+const (
+	propMessageFlags = "0x0E07" // PR_MESSAGE_FLAGS; MSGFLAG_READ is bit 0
+	propFlagStatus   = "0x1090" // PR_FLAG_STATUS; 2 is flagged for follow-up
+)
+
+// itemFlags maps an item's MAPI read and follow-up properties to flags.
+func itemFlags(item *xmlNode) []string {
+	flags := []string{}
+	for _, property := range item.Children {
+		if property.Name.Local != "ExtendedProperty" {
+			continue
+		}
+		uri := property.descendant("ExtendedFieldURI")
+		if uri == nil {
+			continue
+		}
+		tag, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(uri.attr("PropertyTag")), "0x"), 16, 32)
+		value, valueErr := strconv.ParseInt(strings.TrimSpace(property.descendantText("Value")), 10, 64)
+		if err != nil || valueErr != nil {
+			continue
+		}
+		switch {
+		case tag == 0x0E07 && value&1 == 1:
+			flags = append(flags, model.FlagSeen)
+		case tag == 0x1090 && value == 2:
+			flags = append(flags, model.FlagFlagged)
+		}
+	}
+	return flags
 }
 
 func parseTime(value string) time.Time {

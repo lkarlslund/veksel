@@ -3,6 +3,8 @@ package ews
 import (
 	"context"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lkarlslund/veksel/pkg/authz"
@@ -119,5 +121,30 @@ func TestSourceAgainstVekselEWSServer(t *testing.T) {
 	}
 	if len(deleted.DeletedIDs) != 1 || deleted.DeletedIDs[0] != sourceExternalID || !deleted.Done {
 		t.Fatalf("deleted page=%#v", deleted)
+	}
+}
+
+// Exchange reports read and follow-up state as MAPI properties; the import
+// must carry them, or every imported message arrives unread.
+func TestItemFlagsCarryReadAndFollowUpState(t *testing.T) {
+	cases := map[string]struct {
+		properties string
+		want       []string
+	}{
+		"read and flagged": {`<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="0xe07" PropertyType="Integer"/><t:Value>1</t:Value></t:ExtendedProperty>` +
+			`<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="0x1090" PropertyType="Integer"/><t:Value>2</t:Value></t:ExtendedProperty>`, []string{model.FlagSeen, model.FlagFlagged}},
+		"read with other bits": {`<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="0x0E07" PropertyType="Integer"/><t:Value>9</t:Value></t:ExtendedProperty>`, []string{model.FlagSeen}},
+		"unread, follow-up complete": {`<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="0xe07" PropertyType="Integer"/><t:Value>8</t:Value></t:ExtendedProperty>` +
+			`<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="0x1090" PropertyType="Integer"/><t:Value>1</t:Value></t:ExtendedProperty>`, []string{}},
+		"no properties": {``, []string{}},
+	}
+	for name, test := range cases {
+		root, err := parseXML(strings.NewReader(`<t:Message xmlns:t="` + typeNS + `"><t:ItemId Id="a"/>` + test.properties + `</t:Message>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := itemFlags(root); !slices.Equal(got, test.want) {
+			t.Errorf("%s: flags = %v, want %v", name, got, test.want)
+		}
 	}
 }
