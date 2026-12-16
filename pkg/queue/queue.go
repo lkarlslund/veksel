@@ -1159,9 +1159,15 @@ func (q *Queue) Retry(id string) bool {
 	old := *msg
 	switch msg.Status {
 	case StatusFailed:
-		msg.Status, msg.RetryCount, msg.LastError, msg.NextRetry = StatusPending, 0, "", time.Now().UTC()
+		now := time.Now().UTC()
+		msg.Status, msg.RetryCount, msg.LastError, msg.NextRetry = StatusPending, 0, "", now
 		msg.LastCode, msg.LastResponse, msg.AttemptID = "", "", ""
 		msg.CompletedAt, msg.ClaimedAt = time.Time{}, time.Time{}
+		// A retried failure gets a fresh delivery window: the original one
+		// may have run out while it waited, which would fail it at once.
+		if q.cfg.MaxAge > 0 && !msg.ExpiresAt.IsZero() {
+			msg.ExpiresAt = now.Add(q.cfg.MaxAge)
+		}
 	case StatusPending, StatusRetrying:
 		msg.NextRetry = time.Now().UTC()
 	default:

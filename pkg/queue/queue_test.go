@@ -1065,3 +1065,38 @@ func TestRetryAttemptsWaitingMessageNow(t *testing.T) {
 		t.Fatalf("attempts = %d, want the retry to attempt delivery now", attempts.Load())
 	}
 }
+
+// An administrator's retry of a message that failed by expiring must try
+// delivery again, not fail it at once on the old deadline.
+func TestRetryOfAnExpiredFailureAttemptsDelivery(t *testing.T) {
+	var deliver atomic.Bool
+	var delivered atomic.Int32
+	q := New(&Config{ProcessPeriod: 2 * time.Millisecond, Workers: 1, MaxAge: 100 * time.Millisecond,
+		RetryInitial: 10 * time.Millisecond, RetryMax: 20 * time.Millisecond,
+		Delivery: func(context.Context, *Message) error {
+			if !deliver.Load() {
+				return errors.New("4.4.1 connection timeout")
+			}
+			delivered.Add(1)
+			return nil
+		}})
+	defer q.Close()
+	if err := q.Enqueue(&Message{ID: "expired", Recipient: "recipient@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	waitQueueStatus(t, q, "expired", StatusFailed)
+	if failed := q.Get("expired"); failed.LastCode != "5.4.7" {
+		t.Fatalf("failure = %+v, want expiry", failed)
+	}
+	deliver.Store(true)
+	if !q.Retry("expired") {
+		t.Fatal("retry refused a failed message")
+	}
+	deadline := time.Now().Add(time.Second)
+	for delivered.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if delivered.Load() != 1 {
+		t.Fatalf("retried message = %+v, want it delivered", q.Get("expired"))
+	}
+}
