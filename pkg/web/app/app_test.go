@@ -3285,3 +3285,51 @@ func TestAppShowsProfileDisplayName(t *testing.T) {
 		}
 	}
 }
+
+// Item names are unique only within a folder, so moving a contact into an
+// address book that already holds an unrelated item of the same name keeps
+// both under distinct names instead of failing.
+func TestMoveActionKeepsBothItemsWhenTheNameIsTaken(t *testing.T) {
+	server, ts := testApp(t)
+	client := testClient(t)
+	csrf := setupAndLogin(t, server, client, "alice")
+	contacts, err := ts.FolderStore().SpecialFolder(t.Context(), "alice", model.SpecialUseContacts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.FolderStore().Create(t.Context(), "alice", "Kontaktpersoner", model.FolderTypeContacts, ""); err != nil {
+		t.Fatal(err)
+	}
+	imported, err := ts.FolderStore().GetByPath(t.Context(), "alice", "Kontaktpersoner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := func(name string) []byte {
+		return []byte("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:" + name + "\r\nN:" + name + ";;;;\r\nEND:VCARD\r\n")
+	}
+	existing, err := ts.ItemStore().AppendItem(t.Context(), contacts.ID, model.Item{Name: "20261210T094725Z-001", Data: card("Amalie")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moving, err := ts.ItemStore().AppendItem(t.Context(), imported.ID, model.Item{Name: "20261210T094725Z-001", Data: card("Ditte")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := authenticatedJSON(t, client, http.MethodPost, server.URL+"/api/v1/workspace/items/actions", csrf,
+		`{"item_ids":["`+moving.ID+`"],"action":"move","destination_folder_id":"`+contacts.ID+`"}`)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("move status = %d", resp.StatusCode)
+	}
+	moved, err := ts.ItemStore().Get(t.Context(), moving.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := ts.ItemStore().Get(t.Context(), existing.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.FolderID != contacts.ID || moved.Name == kept.Name || !strings.Contains(string(moved.Data), "Ditte") || kept.FolderID != contacts.ID || !strings.Contains(string(kept.Data), "Amalie") {
+		t.Fatalf("moved=%s/%s kept=%s/%s", moved.FolderID, moved.Name, kept.FolderID, kept.Name)
+	}
+}

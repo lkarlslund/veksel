@@ -1387,7 +1387,14 @@ func (h *Handler) applyWorkspaceItemAction(r *http.Request, itemID string, reque
 		if request.DestinationFolderID == "" {
 			return model.Item{}, errors.New("destination_folder_id is required for move")
 		}
-		return h.workspace.MoveItem(r.Context(), actor, subject, mode, itemID, request.DestinationFolderID)
+		item, err := h.workspace.MoveItem(r.Context(), actor, subject, mode, itemID, request.DestinationFolderID)
+		if errors.Is(err, store.ErrExists) {
+			// Item names are only unique within a folder (they are the DAV
+			// resource names), so an unrelated item may already use this one
+			// in the destination. The item ID is unique everywhere.
+			return h.workspace.MoveItemNamed(r.Context(), actor, subject, mode, itemID, request.DestinationFolderID, itemID)
+		}
+		return item, err
 	case "trash":
 		return h.workspace.TrashItem(r.Context(), actor, subject, mode, itemID)
 	case "restore":
