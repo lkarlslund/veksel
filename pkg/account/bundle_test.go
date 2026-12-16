@@ -349,3 +349,63 @@ func TestManagerRestoreActivatesVerifiedBundle(t *testing.T) {
 		t.Fatalf("restored item = %+v, %v", item, err)
 	}
 }
+
+// A recoverably deleted item keeps its trash index through export and
+// import, so a restored account passes verification.
+func TestBundleRestoresTrashedItemsWithTheirTrashIndex(t *testing.T) {
+	root := t.TempDir()
+	manifest, err := NewManifest("alice", "Alice", "alice@example.test", []string{"alice@example.test"}, store.BackendPebble, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourcePath := root + "/" + manifest.ID
+	source, err := CreateGeneration(sourcePath, manifest.ActiveGeneration, manifest.Engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typed := model.NewTypedStoreWithObjects(source.Index, source.Engine, source.Objects)
+	for _, namespace := range model.Namespaces() {
+		if err := typed.EnsureNamespace(t.Context(), namespace); err != nil {
+			t.Fatal(err)
+		}
+	}
+	user := model.User{ID: "alice", DisplayName: "Alice", Enabled: true, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	if err := typed.Put(t.Context(), model.NSUsers, user.ID, user); err != nil {
+		t.Fatal(err)
+	}
+	if err := typed.FolderStore().CreateForUser(t.Context(), "alice"); err != nil {
+		t.Fatal(err)
+	}
+	inbox, _ := typed.FolderStore().GetByPath(t.Context(), "alice", "INBOX")
+	trash, _ := typed.FolderStore().GetByPath(t.Context(), "alice", "Trash")
+	created, err := typed.ItemStore().AppendItem(t.Context(), inbox.ID, model.Item{Data: []byte("Subject: deleted\r\n\r\nbody")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := typed.ItemStore().Trash(t.Context(), created.ID, trash.ID, 30*24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	entry := Entry{Manifest: manifest, Path: sourcePath}
+	if report, err := CheckGeneration(t.Context(), entry, source, false); err != nil || !report.Healthy {
+		t.Fatalf("source check = %s, %v", report.IssueSummary(), err)
+	}
+	var bundle bytes.Buffer
+	if err := ExportBundle(t.Context(), entry, source, &bundle); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	targetID, _ := NewGenerationID()
+	target, err := CreateGeneration(root+"/target", targetID, store.BackendPebble)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	if _, err := ImportBundle(t.Context(), bytes.NewReader(bundle.Bytes()), target); err != nil {
+		t.Fatal(err)
+	}
+	if report, err := CheckGeneration(t.Context(), entry, target, false); err != nil || !report.Healthy {
+		t.Fatalf("restored check = %s, %v", report.IssueSummary(), err)
+	}
+}

@@ -1452,6 +1452,21 @@ func (is *ItemStore) setItem(ctx context.Context, item Item, accountQuota bool) 
 			return err
 		}
 	}
+	// A recoverably deleted item is listed in its owner's trash index, so
+	// writing one directly (a restore from backup or an import) keeps the
+	// index that Trash and Restore otherwise maintain.
+	if folder.UserID != "" {
+		switch {
+		case !item.TrashedAt.IsZero():
+			if err := is.ts.Set(ctx, NSItems, TrashedItemKey(folder.UserID, item.ID), item.ID); err != nil {
+				return err
+			}
+		case previousFound && !previous.TrashedAt.IsZero():
+			if err := is.ts.Delete(ctx, NSItems, TrashedItemKey(folder.UserID, item.ID)); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
