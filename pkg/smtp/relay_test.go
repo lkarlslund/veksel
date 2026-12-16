@@ -351,6 +351,9 @@ func TestRelayTLSReportDeliverySuppressesPolicyAndRecursiveReporting(t *testing.
 type mockSMTPServer struct {
 	ln            net.Listener
 	responses     map[string]string // command prefix -> response
+	// preGreet sends the greeting in two lines with a pause between them and
+	// rejects a client that speaks before the last, like Postfix postscreen.
+	preGreet bool
 	startTLS      bool              // whether to support STARTTLS
 	tlsCert       tls.Certificate
 	authUser      string
@@ -462,6 +465,18 @@ func (m *mockSMTPServer) handle(conn net.Conn) {
 	secure := false
 
 	// Send greeting
+	if m.preGreet {
+		fmt.Fprintf(rw, "220-pre-greet-you-are-not-allowed-to-talk-yet.mock-smtp\r\n")
+		rw.Flush()
+		_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		_, err := rw.Peek(1)
+		_ = conn.SetReadDeadline(time.Time{})
+		if err == nil {
+			fmt.Fprintf(rw, "521 5.5.1 Protocol error\r\n")
+			rw.Flush()
+			return
+		}
+	}
 	fmt.Fprintf(rw, "220 mock-smtp ESMTP\r\n")
 	rw.Flush()
 
@@ -853,5 +868,19 @@ func TestRelayOpportunisticTLSDeliversToUnverifiedCertificate(t *testing.T) {
 		if !require && err != nil {
 			t.Fatalf("opportunistic TLS refused delivery: %v", err)
 		}
+	}
+}
+
+// A multi-line greeting must be read to its last line before EHLO: servers
+// such as Postfix postscreen reject a client that speaks earlier.
+func TestRelayDeliverWaitsForTheWholeGreeting(t *testing.T) {
+	srv := newMockSMTP(t, func(m *mockSMTPServer) { m.preGreet = true })
+	defer srv.Close()
+	host, portStr, _ := net.SplitHostPort(srv.Addr())
+	var port int
+	fmt.Sscanf(portStr, "%d", &port)
+	client := NewRelayClient(&RelayConfig{Host: host, Port: port, ServerName: "test.veksel"})
+	if err := client.Deliver(t.Context(), "sender@example.com", "recipient@example.net", nil, []byte("Hello")); err != nil {
+		t.Fatalf("Deliver failed: %v", err)
 	}
 }

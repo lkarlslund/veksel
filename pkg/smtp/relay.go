@@ -352,14 +352,15 @@ func (rc *RelayClient) deliverTarget(ctx context.Context, host string, port int,
 
 	rw := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
 
-	// Read greeting
-	line, err := rc.readLine(conn, rw)
+	// Read the whole greeting: a server may send it on several lines
+	// ("220-" continuations) and reject a client that speaks before the
+	// last one, as Postfix postscreen's pre-greet test does.
+	greeting, err := rc.readMultiReply(conn, rw)
 	if err != nil {
 		return fmt.Errorf("read greeting: %w", err)
 	}
-	code, _ := parseReply(line)
-	if code/100 != 2 {
-		return fmt.Errorf("greeting: %s", line)
+	if greeting[len(greeting)-1].code/100 != 2 {
+		return fmt.Errorf("greeting: %s", greeting[len(greeting)-1].raw)
 	}
 
 	// EHLO
@@ -582,11 +583,11 @@ func (rc *RelayClient) deliverTarget(ctx context.Context, host string, port int,
 	rw.Flush()
 
 	// Read DATA response
-	line, err = rc.readLine(conn, rw)
+	final, err := rc.readMultiReply(conn, rw)
 	if err != nil {
 		return &UncertainDeliveryError{Err: fmt.Errorf("read final DATA response: %w", err)}
 	}
-	code, text := parseReply(line)
+	code, text := final[len(final)-1].code, final[len(final)-1].text
 	if code/100 != 2 {
 		return &ReplyError{Command: "DATA", Code: code, Text: fmt.Sprintf("%d %s", code, text)}
 	}
