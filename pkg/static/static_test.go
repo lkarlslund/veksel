@@ -4434,20 +4434,28 @@ func TestSyncProfilesShowCompactStatusLine(t *testing.T) {
 	}
 }
 
-// Shift+click selects a range of message rows and Ctrl/Cmd+click toggles one
-// row, instead of opening the message; mail shortcuts then act on the
-// selection, including while a row checkbox has focus.
+// Shift+click selects a range of message rows, Ctrl/Cmd+click toggles one
+// row and Ctrl+Shift+click adds a range, instead of opening the message;
+// Shift+arrows/Home/End extend from the anchor, Ctrl+A (from the list) selects
+// all and Escape clears. Mail shortcuts act on the selection, also while a row
+// checkbox has focus, and dragging a selected row carries the selection.
 func TestMessageRowsSelectRangesWithShiftClick(t *testing.T) {
 	javascript, err := fs.ReadFile(Content, "js/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, required := range []string{
-		"if(event.shiftKey||event.ctrlKey||event.metaKey){event.preventDefault();selectFromClick(index,item,event.shiftKey)",
+		"if(event.shiftKey||event.ctrlKey||event.metaKey){event.preventDefault();selectFromClick(index,item,event.shiftKey,",
 		"items.findIndex(candidate=>candidate.id===openedItemID)",
 		"row.onmousedown=event=>{if(event.shiftKey",
 		"event.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable=\"true\"],#compose-form')",
 		"row('Select a range of messages',['Shift+click'])",
+		"['Shift+ArrowDown','extendNext'],['Shift+ArrowUp','extendPrevious'],['Shift+Home','extendFirst'],['Shift+End','extendLast'],['Ctrl+A','selectAll'],['Escape','clearSelection']],gmail:[",
+		"['Shift+ArrowDown','extendNext'],['Shift+ArrowUp','extendPrevious'],['Shift+Home','extendFirst'],['Shift+End','extendLast'],['Ctrl+A','selectAll'],['Escape','clearSelection']],off:[]",
+		"selectFromClick(index,item,event.shiftKey,event.shiftKey&&(event.ctrlKey||event.metaKey))",
+		"inList?selectAllMessages():false",
+		"badge.className='drag-count-badge'",
+		"event.dataTransfer.setDragImage(badge,16,16)",
 	} {
 		if !strings.Contains(string(javascript), required) {
 			t.Errorf("message list does not contain %q", required)
