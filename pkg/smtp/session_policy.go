@@ -35,7 +35,7 @@ func (s *Session) scoreSpam(headers map[string]string, body []byte, peerMessageI
 	message := spam.Message{
 		Content: s.composeMessage(headers, body), Headers: scored, RemoteIP: extractRemoteIP(s.conn),
 		Helo: s.heloHostname, EnvelopeFrom: s.envelopeSender, Attachments: s.attachments.Findings,
-		Connection: s.connectionFindings(),
+		Connection: s.connectionFindings(), Recipients: slices.Clone(s.recipients),
 	}
 	if s.spfResult != nil {
 		message.SPF = s.spfResult.Result

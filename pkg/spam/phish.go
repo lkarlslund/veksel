@@ -254,6 +254,14 @@ func (e *Engine) scorePhishing(ctx context.Context, symbols *symbolSet, headers 
 			}
 		}
 	}
+	// A name such as "Nοrdісwау" spells a brand with Greek and Cyrillic
+	// lookalikes; legitimate names keep each word in one script.
+	for _, word := range strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if mixedScript(word) {
+			phishSymbol(symbols, symbolPhishMixedScript, name)
+			break
+		}
+	}
 	nameSkeleton := skeleton(normalizeName(name))
 	if external && name != "" {
 		if ident.names[nameSkeleton] {

@@ -236,6 +236,32 @@ func (s *Service) Train(userID string, raw []byte, class Class) {
 	}
 }
 
+// ErrDisabled reports training while the classifier is off.
+var ErrDisabled = errors.New("the spam classifier is disabled")
+
+// TrainWait queues raw as an explicit training of class for userID like
+// Train, but waits for room in the queue instead of dropping the message,
+// so a bulk training from existing folders learns every message.
+func (s *Service) TrainWait(ctx context.Context, userID string, raw []byte, class Class) error {
+	if !s.Settings().Enabled {
+		return ErrDisabled
+	}
+	if userID == "" {
+		return errors.New("training needs an account")
+	}
+	s.pending.Add(1)
+	select {
+	case s.jobs <- job{userID: userID, data: raw, class: class, source: SourceUser}:
+		return nil
+	case <-ctx.Done():
+		s.pending.Done()
+		return ctx.Err()
+	case <-s.stop:
+		s.pending.Done()
+		return errors.New("the spam classifier is stopping")
+	}
+}
+
 // learn trains one message into the account model and, for explicit
 // actions with the shared model enabled, the shared model.
 func (s *Service) learn(ctx context.Context, j job) error {

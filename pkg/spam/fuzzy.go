@@ -28,6 +28,7 @@ const (
 	SymbolFuzzySpam      = "FUZZY_SPAM"
 	SymbolBulkSameBody   = "BULK_SAME_BODY"
 	SymbolBulkNewsletter = "BULK_NEWSLETTER"
+	SymbolBulkFanout     = "BULK_UNSIGNED_FANOUT"
 
 	fuzzySignatureSize = 64
 	fuzzyShingleWords  = 4
@@ -52,6 +53,7 @@ func init() {
 	builtinSymbols[SymbolFuzzySpam] = symbolInfo{4.0, "Body closely matches mail users or the filter learned to be spam"}
 	builtinSymbols[SymbolBulkSameBody] = symbolInfo{2.5, "Near-identical body arriving from many unrelated senders"}
 	builtinSymbols[SymbolBulkNewsletter] = symbolInfo{0, "Bulk body from a DKIM-signed sender offering List-Unsubscribe"}
+	builtinSymbols[SymbolBulkFanout] = symbolInfo{3.5, "Near-identical unsigned body reaching several local recipients in separate messages"}
 }
 
 // signature is a MinHash sketch of a message body.
@@ -168,8 +170,21 @@ type fuzzyEntry struct {
 type bulkEntry struct {
 	sig     signature
 	senders map[uint64]struct{}
-	seen    time.Time
+	// recipients and messages count the local recipients the body reached
+	// and the transactions it arrived in.
+	recipients map[string]struct{}
+	messages   int
+	seen       time.Time
 }
+
+// Unsigned fan-out: a body from no DKIM-vouched sender reaching this many
+// local recipients over at least two messages scores BULK_UNSIGNED_FANOUT,
+// at full strength from fanoutFullRecipients.
+const (
+	fanoutMinRecipients  = 3
+	fanoutFullRecipients = 5
+	bulkMaxRecipients    = 64
+)
 
 // SetSettings applies the live switches: whether detection runs, the
 // similarity percent two bodies need to match, and the distinct senders of
@@ -302,7 +317,8 @@ func (e *Engine) scoreFuzzy(symbols *symbolSet, headers map[string]string, body 
 		symbols.add(SymbolFuzzySpam, math.Round(base.score*similarity*min(1, weight/fuzzyFullWeight)*100)/100, base.description,
 			"similarity="+strconv.Itoa(int(math.Round(similarity*100)))+"%", "weight="+formatScore(weight))
 	}
-	if count := fuzzy.observeBulkLocked(sig, bulkSender(m), now); count > fuzzy.BulkThreshold() {
+	count, recipients, messages := fuzzy.observeBulkLocked(sig, bulkSender(m), m.Recipients, now)
+	if count > fuzzy.BulkThreshold() {
 		options := []string{"senders=" + strconv.Itoa(count)}
 		if _, listed := headers["list-unsubscribe"]; listed && strings.EqualFold(m.DKIM, "pass") {
 			symbols.builtin(SymbolBulkNewsletter, options...)
@@ -311,6 +327,11 @@ func (e *Engine) scoreFuzzy(symbols *symbolSet, headers map[string]string, body 
 			scale := min(1, float64(count)/float64(2*fuzzy.BulkThreshold()))
 			symbols.add(SymbolBulkSameBody, math.Round(base.score*scale*100)/100, base.description, options...)
 		}
+	} else if recipients >= fanoutMinRecipients && messages >= 2 && !strings.EqualFold(m.DKIM, "pass") {
+		base := builtinSymbols[SymbolBulkFanout]
+		scale := min(1, float64(recipients)/fanoutFullRecipients)
+		symbols.add(SymbolBulkFanout, math.Round(base.score*scale*100)/100, base.description,
+			"recipients="+strconv.Itoa(recipients), "messages="+strconv.Itoa(messages))
 	}
 	var score float64
 	for _, symbol := range symbols.symbols {
@@ -335,9 +356,10 @@ func bulkSender(m Message) uint64 {
 	return hash.Sum64()
 }
 
-// observeBulkLocked records sender for the body sig, returning the distinct
-// senders of that body within the window.
-func (f *Fuzzy) observeBulkLocked(sig signature, sender uint64, now time.Time) int {
+// observeBulkLocked records sender and recipients for the body sig,
+// returning the distinct senders and recipients of that body and the
+// messages it arrived in within the window.
+func (f *Fuzzy) observeBulkLocked(sig signature, sender uint64, recipients []string, now time.Time) (int, int, int) {
 	window := orDefault(f.BulkWindow, DefaultBulkWindow)
 	for element := f.recent.Back(); element != nil && now.Sub(element.Value.(*bulkEntry).seen) > window; element = f.recent.Back() {
 		f.recent.Remove(element)
@@ -351,7 +373,7 @@ func (f *Fuzzy) observeBulkLocked(sig signature, sender uint64, now time.Time) i
 		}
 	}
 	if found == nil {
-		found = &bulkEntry{sig: sig, senders: make(map[uint64]struct{})}
+		found = &bulkEntry{sig: sig, senders: make(map[uint64]struct{}), recipients: make(map[string]struct{})}
 		f.recent.PushFront(found)
 		for f.recent.Len() > orDefault(f.BulkMaxEntries, DefaultBulkMaxEntries) {
 			f.recent.Remove(f.recent.Back())
@@ -361,7 +383,13 @@ func (f *Fuzzy) observeBulkLocked(sig signature, sender uint64, now time.Time) i
 	if len(found.senders) < bulkMaxSenders {
 		found.senders[sender] = struct{}{}
 	}
-	return len(found.senders)
+	for _, recipient := range recipients {
+		if len(found.recipients) < bulkMaxRecipients {
+			found.recipients[strings.ToLower(recipient)] = struct{}{}
+		}
+	}
+	found.messages++
+	return len(found.senders), len(found.recipients), found.messages
 }
 
 // FuzzyReport describes the detector's settings and occupancy.

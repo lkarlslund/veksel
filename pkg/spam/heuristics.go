@@ -55,6 +55,23 @@ func scoreAuthentication(symbols *symbolSet, headers map[string]string, m Messag
 	if strings.EqualFold(m.DMARC, "fail") {
 		symbols.builtin("DMARC_FAIL", extractDomain(headers["from"]))
 	}
+	if domain := extractDomain(headers["from"]); !strings.EqualFold(m.DKIM, "pass") && abusedTLD(domain) {
+		symbols.builtin("FROM_TLD_ABUSED", domain)
+	}
+}
+
+// abusedTLDs are top-level domains where most registrations send spam or
+// phishing, after the Spamhaus and Interisle abuse rankings. Mail from them
+// that no DKIM signature vouches for scores FROM_TLD_ABUSED.
+var abusedTLDs = map[string]bool{
+	"autos": true, "beauty": true, "bid": true, "boats": true, "bond": true, "buzz": true, "cfd": true, "click": true, "cyou": true,
+	"hair": true, "homes": true, "icu": true, "lol": true, "makeup": true, "mom": true, "monster": true, "quest": true, "rest": true,
+	"sbs": true, "shop": true, "skin": true, "space": true, "store": true, "top": true, "website": true, "win": true, "xyz": true,
+}
+
+func abusedTLD(domain string) bool {
+	index := strings.LastIndexByte(domain, '.')
+	return index >= 0 && abusedTLDs[strings.ToLower(strings.TrimSuffix(domain[index+1:], "."))]
 }
 
 // isAllCaps checks if the visible text of a subject is mostly uppercase letters.

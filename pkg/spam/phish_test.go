@@ -302,3 +302,18 @@ func TestIdentityCacheReloadsAfterTTLAndKeepsStaleOnError(t *testing.T) {
 		t.Fatal("nil cache returned identities")
 	}
 }
+
+func TestMixedScriptDisplayNameIsPhishing(t *testing.T) {
+	engine := phishEngine(t)
+	// "Nοrdісwау" with Greek omicron and Cyrillic і, а, у.
+	spoofed := phishSymbols(t, engine, phishMessage("none", "", "From: Nοrdісwау <info@billing.example.net>", "Subject: Faktura"))
+	if symbol, ok := spoofed[symbolPhishMixedScript]; !ok || symbol.Options[0] != "Nοrdісwау" {
+		t.Fatalf("symbols = %+v", spoofed)
+	}
+	// Words in different scripts, or Danish letters, are ordinary names.
+	for _, from := range []string{"Søren Ærø <s@example.net>", "Иван Petrov <i@example.net>", "Ελένη Smith <e@example.net>"} {
+		if symbols := phishSymbols(t, engine, phishMessage("none", "", "From: "+from, "Subject: Hej")); len(symbols) != 0 {
+			t.Errorf("%s: symbols = %+v", from, symbols)
+		}
+	}
+}

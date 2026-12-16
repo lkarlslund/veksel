@@ -1376,8 +1376,10 @@ engine it started with.
 `MISSING_SUBJECT` (1), `MISSING_MESSAGE_ID` (0.5), `MISSING_DATE` (0.5),
 `CAPS_SUBJECT` (1.5), `SPAM_PHRASE` (3), `HTML_HEAVY` (1), `SALES_LANGUAGE` (1),
 `FROM_DOMAIN_MISMATCH` (1), `SPF_FAIL` (3), `SPF_SOFTFAIL` (1.5),
-`DKIM_INVALID` (2), `DKIM_MISSING` (0.5), `DMARC_FAIL` (2), and the zero-score
-evidence symbols `DNS_LOOKUP_ERROR`, `USER_ALLOWLIST`, and `USER_BLOCKLIST`.
+`DKIM_INVALID` (2), `DKIM_MISSING` (0.5), `DMARC_FAIL` (2), `FROM_TLD_ABUSED`
+(2, a From domain under a top-level domain where most registrations send spam,
+such as `.store`, `.homes`, `.top` or `.xyz`, without a passing DKIM
+signature), and the zero-score evidence symbols `DNS_LOOKUP_ERROR`, `USER_ALLOWLIST`, and `USER_BLOCKLIST`.
 
 Header and MIME anomaly symbols (all overridable like any other):
 `HDR_DATE_INVALID` (1), `HDR_DATE_FUTURE` (1.5, more than 24 hours ahead),
@@ -1466,7 +1468,7 @@ score can be overridden with `antispam_symbol_scores`.
 | `PHISH_DISPLAY_ADDR` | 3 | The From display name contains an address or domain (`"support@paypal.com" <x@mailer.net>`) on another organizational domain; a sibling suffix of the same name (`Amazon.com` from `amazon.de`) is allowed |
 | `PHISH_INTERNAL_NAME` | 2.5 | A sender outside the hosted domains uses a local user's multi-word display name (case, spacing, and homoglyphs ignored) or names a hosted domain (`AcmeCorp IT` for `acmecorp.com`) |
 | `PHISH_LOOKALIKE_DOMAIN` | 4 | A From, Reply-To, or link domain imitates a hosted domain or protected brand: the same Unicode TR39-style skeleton (Cyrillic/Greek homoglyphs, `0`/`o`, `1`/`l`/`I`, `rn`/`m`, `vv`/`w`, accents), an edit distance of 1 (labels of 5+ characters) or 2 (9+), or the name as one hyphenated part (`paypal-secure.net`); the genuine domain and the same name under another suffix are not flagged |
-| `PHISH_MIXED_SCRIPT` | 3 | An internationalized (punycode) domain label mixes scripts outside the TR39 highly restrictive combinations (Latin with Han/Kana, Han/Bopomofo, or Han/Hangul); single-script IDNs such as `münchen.de` or `яндекс.рф` pass |
+| `PHISH_MIXED_SCRIPT` | 3 | A word of the sender's display name (such as `Nοrdісwау` with Greek and Cyrillic letters), or an internationalized (punycode) domain label, mixes scripts outside the TR39 highly restrictive combinations (Latin with Han/Kana, Han/Bopomofo, or Han/Hangul); single-script IDNs such as `münchen.de` or `яндекс.рф` pass |
 | `PHISH_REPLYTO_MISMATCH` | 1.5 | Reply-To is on another organizational domain while From is a freemail provider or a hosted domain |
 | `PHISH_HREF_MISMATCH` | 2.5 | An HTML link whose text is itself a URL or host name opens a different organizational domain or an IP address |
 | `PHISH_URL_IP` | 2 | A link to an IP literal, including decimal, hexadecimal, and octal host forms |
@@ -1651,6 +1653,16 @@ the shared model, and training counters under `classifier` in
 `GET /api/v1/admin/security/antispam`, and reset the shared model with
 `DELETE /api/v1/admin/security/antispam/classifier`.
 
+**Training from existing mail.** A new model starts empty and only learns
+from Junk moves. `POST /api/v1/spam-classifier/train` with optional
+`{"spam_limit": 1000, "ham_limit": 1000}` (0–10,000 each) teaches the
+signed-in account's model, and the shared model when it is enabled, from the
+newest messages of its Junk folder as spam and of its Inbox as not spam. Clean
+spam out of the Inbox first. Training waits for room in the queue rather than
+dropping messages, and repeating the request learns nothing twice. An
+administrator seeds every account by repeating it with
+`X-Veksel-Act-As`.
+
 #### Sender reputation and auto-allowlist
 
 | TOML key | Default | Meaning |
@@ -1734,7 +1746,11 @@ plus sending network), across all local recipients. Once more than
 `antispam_bulk_threshold` senders have sent a body at least 90% alike it adds
 `BULK_SAME_BODY` (default 2.5, scaled up to twice the threshold). Mail with a
 passing DKIM signature and a `List-Unsubscribe` header gets the informational
-`BULK_NEWSLETTER` (0) instead. Mail from private and trusted networks is
+`BULK_NEWSLETTER` (0) instead. A body that no passing DKIM signature vouches
+for and that has reached three or more local recipients over at least two
+messages scores `BULK_UNSIGNED_FANOUT` (default 3.5, at full strength from five
+recipients): the pattern of one sender spraying a company's addresses one
+message at a time. Mail from private and trusted networks is
 neither counted nor learned, and the bulk window is not persisted.
 
 #### Spamtraps

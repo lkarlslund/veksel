@@ -131,6 +131,9 @@ type Message struct {
 	// early talking, pipelining and protocol violations, reverse DNS, and
 	// HELO checks.
 	Connection []ConnectionFinding
+	// Recipients are the transaction's envelope recipients; bulk detection
+	// counts how many local recipients one body reaches.
+	Recipients []string
 }
 
 // Result is the explainable outcome of one check.

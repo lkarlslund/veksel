@@ -387,6 +387,7 @@ func (h *Handler) registerAPI(api apiRouter) {
 	api.handle("GET /api/v1/spam-lists", h.apiSpamLists)
 	api.handle("GET /api/v1/spam-classifier", h.apiSpamClassifier)
 	api.handle("DELETE /api/v1/spam-classifier", h.apiSpamClassifier)
+	api.handle("POST /api/v1/spam-classifier/train", h.apiTrainSpamClassifier)
 	api.handle("POST /api/v1/spam-lists/{kind}", h.apiSpamListAdd)
 	api.handle("DELETE /api/v1/spam-lists/{kind}", h.apiSpamListRemove)
 	api.stream("GET /api/v1/events", h.handleEvents)

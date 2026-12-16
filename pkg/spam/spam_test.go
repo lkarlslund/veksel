@@ -647,3 +647,27 @@ func TestIsAllCapsAndPhrases(t *testing.T) {
 		}
 	}
 }
+
+func TestUnsignedMailFromAbusedTLDScores(t *testing.T) {
+	engine, err := NewEngine(Config{Thresholds: DefaultThresholds()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	score := func(from, dkim string) bool {
+		t.Helper()
+		result, _ := engine.Check(context.Background(), Message{Content: []byte("From: " + from + "\r\nSubject: Offer\r\n\r\nbody\r\n"),
+			Headers: map[string]string{"From": from, "Subject": "Offer"}, RemoteIP: "8.8.8.8", EnvelopeFrom: "x@example.net", DKIM: dkim})
+		for _, symbol := range result.Symbols {
+			if symbol.Name == "FROM_TLD_ABUSED" {
+				return true
+			}
+		}
+		return false
+	}
+	if !score(`"Sharp Knives" <ysbovpw@eurotoday.store>`, "") || !score("deals@mail.example.homes", "none") {
+		t.Fatal("unsigned mail from an abused TLD did not score")
+	}
+	if score("deals@example.store", "pass") || score("info@example.dk", "") {
+		t.Fatal("signed or ordinary-TLD mail scored FROM_TLD_ABUSED")
+	}
+}

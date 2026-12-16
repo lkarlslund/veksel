@@ -226,3 +226,33 @@ func TestFuzzyStoresAreBoundedAndDecay(t *testing.T) {
 		t.Fatal("reset kept signatures")
 	}
 }
+
+// One unsigned sender spraying a company's addresses one message at a time
+// scores BULK_UNSIGNED_FANOUT; a signed sender or a single message to several
+// colleagues does not.
+func TestUnsignedBodyReachingSeveralRecipientsScoresFanout(t *testing.T) {
+	f := newFuzzyFixture(t)
+	send := func(body string, dkim string, recipients ...string) (Symbol, bool) {
+		t.Helper()
+		result, _ := f.engine.Check(context.Background(), Message{Content: fuzzyRaw(body), Headers: map[string]string{}, RemoteIP: "8.1.8.8",
+			EnvelopeFrom: "xkqwzpt@shop.example", SPF: "pass", DKIM: dkim, Recipients: recipients})
+		return repSymbol(result, SymbolBulkFanout)
+	}
+	body := fuzzyText(40, 100)
+	if _, found := send(body, "", "a@example.test", "b@example.test", "c@example.test"); found {
+		t.Fatal("one message to three colleagues scored fan-out")
+	}
+	symbol, found := send(body, "", "d@example.test")
+	if !found || symbol.Score != 2.8 || symbol.Options[0] != "recipients=4" || symbol.Options[1] != "messages=2" {
+		t.Fatalf("fan-out = %+v, %v", symbol, found)
+	}
+	if symbol, _ := send(body, "", "e@example.test"); symbol.Score != 3.5 {
+		t.Fatalf("five recipients = %+v", symbol)
+	}
+	signed := fuzzyText(41, 100)
+	for _, recipient := range []string{"a@example.test", "b@example.test", "c@example.test", "d@example.test"} {
+		if _, found := send(signed, "pass", recipient); found {
+			t.Fatal("a DKIM-signed body scored unsigned fan-out")
+		}
+	}
+}
