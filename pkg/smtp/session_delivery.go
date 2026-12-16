@@ -61,7 +61,8 @@ func (s *Session) acceptMessage(msgData []byte) {
 	}
 
 	// Generate Message-ID if missing; spam scoring still sees it as missing.
-	_, peerMessageID := headers["Message-ID"]
+	// Field names are case-insensitive: a peer's "Message-Id" is one.
+	peerMessageID := hasSMTPHeader(headers, "Message-ID")
 	if !peerMessageID {
 		headers["Message-ID"] = generateMessageID("", s.cfg.ServerName)
 	}
@@ -530,6 +531,16 @@ func (s *Session) enqueueDelivery(message *MailMessage) error {
 		return nil
 	}
 	return s.cfg.Delivery.MailQueue.Enqueue(&copyMessage)
+}
+
+// hasSMTPHeader reports whether headers has the field name in any case.
+func hasSMTPHeader(headers map[string]string, name string) bool {
+	for key := range headers {
+		if strings.EqualFold(key, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func cloneSMTPHeaders(headers map[string]string) map[string]string {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -115,8 +116,17 @@ func RestoreContext(ctx context.Context, s store.Store, r io.Reader, mode Mode) 
 	if meta == nil {
 		return nil, fmt.Errorf("archive missing %s", metadataFile)
 	}
-	if (meta.Version != "v1" && meta.Version != "v2") || meta.TotalKeys != len(entries) || len(meta.Namespaces) > 4096 {
+	if !knownArchiveVersion(meta.Version) || meta.TotalKeys != len(entries) || len(meta.Namespaces) > 4096 {
 		return nil, errors.New("invalid backup metadata")
+	}
+	if meta.Version == archiveVersion {
+		for index := range entries {
+			key, err := url.PathUnescape(entries[index].key)
+			if err != nil || key == "" {
+				return nil, fmt.Errorf("invalid backup archive key %q", entries[index].key)
+			}
+			entries[index].key = key
+		}
 	}
 	namespaceSet := make(map[string]bool, len(meta.Namespaces))
 	for _, namespace := range meta.Namespaces {
@@ -200,6 +210,11 @@ func ValidateBackup(r io.Reader) (*Metadata, error) {
 		return nil, err
 	}
 	return verification.Metadata, nil
+}
+
+// knownArchiveVersion reports whether this build reads the format version.
+func knownArchiveVersion(version string) bool {
+	return version == "v1" || version == "v2" || version == archiveVersion
 }
 
 func validateManifest(meta *Metadata, manifest *Manifest, observed map[string]ManifestRecord) error {

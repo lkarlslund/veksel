@@ -120,7 +120,7 @@ func VerifyContext(ctx context.Context, r io.Reader) (*Verification, error) {
 	if meta == nil {
 		return nil, fmt.Errorf("archive missing %s", metadataFile)
 	}
-	if (meta.Version != "v1" && meta.Version != "v2") || meta.TotalKeys != len(observed)-1 || len(meta.Namespaces) > 4096 {
+	if !knownArchiveVersion(meta.Version) || meta.TotalKeys != len(observed)-1 || len(meta.Namespaces) > 4096 {
 		return nil, errors.New("invalid backup metadata")
 	}
 	declaredNamespaces := make(map[string]struct{}, len(meta.Namespaces))

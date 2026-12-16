@@ -22,27 +22,30 @@ import (
 // Phishing and impersonation symbols. Each names one deception technique;
 // options carry the offending value, bounded to maxOptionBytes.
 const (
-	symbolPhishDisplayAddr   = "PHISH_DISPLAY_ADDR"
-	symbolPhishInternalName  = "PHISH_INTERNAL_NAME"
-	symbolPhishLookalike     = "PHISH_LOOKALIKE_DOMAIN"
-	symbolPhishMixedScript   = "PHISH_MIXED_SCRIPT"
-	symbolPhishReplyTo       = "PHISH_REPLYTO_MISMATCH"
-	symbolPhishHrefMismatch  = "PHISH_HREF_MISMATCH"
-	symbolPhishURLIP         = "PHISH_URL_IP"
-	symbolPhishURLShortener  = "PHISH_URL_SHORTENER"
-	symbolPhishURLScript     = "PHISH_URL_SCRIPT"
-	symbolPhishHTMLForm      = "PHISH_HTML_FORM"
-	symbolPhishBrand         = "PHISH_BRAND"
-	maxOptionBytes           = 96
-	maxProtectedBrands       = 256
-	maxURLShorteners         = 512
-	maxBrandLength           = 64
-	maxAnchorTextBytes       = 256
-	identityRetryInterval    = 10 * time.Second
-	DefaultIdentityCacheTTL  = time.Minute
-	minLookalikeLabelRunes   = 4
-	minDistanceOneLabelRunes = 5
-	minDistanceTwoLabelRunes = 9
+	symbolPhishDisplayAddr  = "PHISH_DISPLAY_ADDR"
+	symbolPhishInternalName = "PHISH_INTERNAL_NAME"
+	// symbolPhishInternalNameSigned is a local name from a non-freemail
+	// domain that passed DMARC.
+	symbolPhishInternalNameSigned = "PHISH_INTERNAL_NAME_SIGNED"
+	symbolPhishLookalike          = "PHISH_LOOKALIKE_DOMAIN"
+	symbolPhishMixedScript        = "PHISH_MIXED_SCRIPT"
+	symbolPhishReplyTo            = "PHISH_REPLYTO_MISMATCH"
+	symbolPhishHrefMismatch       = "PHISH_HREF_MISMATCH"
+	symbolPhishURLIP              = "PHISH_URL_IP"
+	symbolPhishURLShortener       = "PHISH_URL_SHORTENER"
+	symbolPhishURLScript          = "PHISH_URL_SCRIPT"
+	symbolPhishHTMLForm           = "PHISH_HTML_FORM"
+	symbolPhishBrand              = "PHISH_BRAND"
+	maxOptionBytes                = 96
+	maxProtectedBrands            = 256
+	maxURLShorteners              = 512
+	maxBrandLength                = 64
+	maxAnchorTextBytes            = 256
+	identityRetryInterval         = 10 * time.Second
+	DefaultIdentityCacheTTL       = time.Minute
+	minLookalikeLabelRunes        = 4
+	minDistanceOneLabelRunes      = 5
+	minDistanceTwoLabelRunes      = 9
 )
 
 var defaultURLShorteners = []string{
@@ -249,27 +252,32 @@ func (e *Engine) scorePhishing(ctx context.Context, symbols *symbolSet, headers 
 
 	if name != "" && fromOrg != "" {
 		for _, shown := range namedDomains(name) {
-			if shown != fromOrg && domainLabel(shown) != domainLabel(fromOrg) {
+			if shown != fromOrg && transliteratedLabel(shown) != transliteratedLabel(fromOrg) {
 				phishSymbol(symbols, symbolPhishDisplayAddr, name)
 			}
 		}
 	}
 	// A name such as "Nοrdісwау" spells a brand with Greek and Cyrillic
 	// lookalikes; legitimate names keep each word in one script.
-	for _, word := range strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) }) {
-		if mixedScript(word) {
-			phishSymbol(symbols, symbolPhishMixedScript, name)
-			break
-		}
+	if slices.ContainsFunc(strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) }), mixedScript) {
+		phishSymbol(symbols, symbolPhishMixedScript, name)
 	}
 	nameSkeleton := skeleton(normalizeName(name))
 	if external && name != "" {
+		// A service relaying a person's activity under their name, such as
+		// a code host's notifications, authenticates as itself; impostors
+		// mostly use freemail or mail no domain vouches for. A surname that
+		// is also the hosted domain makes such names common.
+		internal := symbolPhishInternalName
+		if strings.EqualFold(m.DMARC, "pass") && fromOrg != "" && !freemailDomains[fromOrg] {
+			internal = symbolPhishInternalNameSigned
+		}
 		if ident.names[nameSkeleton] {
-			phishSymbol(symbols, symbolPhishInternalName, name)
+			phishSymbol(symbols, internal, name)
 		}
 		for _, hosted := range ident.hosted {
 			if utf8.RuneCountInString(hosted.label) >= minLookalikeLabelRunes && containsWord(nameSkeleton, hosted.phrase) {
-				phishSymbol(symbols, symbolPhishInternalName, name+" ~ "+hosted.domain)
+				phishSymbol(symbols, internal, name+" ~ "+hosted.domain)
 			}
 		}
 	}
@@ -564,7 +572,9 @@ func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) 
 // displayName returns the decoded display name of a From mailbox.
 func displayName(value string) string {
 	if address, err := mail.ParseAddress(value); err == nil {
-		return strings.TrimSpace(address.Name)
+		// Encoded words inside a quoted string are invalid (RFC 2047 5)
+		// but common, and the parser leaves them encoded.
+		return strings.TrimSpace(decodeHeader(address.Name))
 	}
 	if index := strings.LastIndex(value, "<"); index > 0 {
 		return strings.Trim(strings.TrimSpace(decodeHeader(value[:index])), `"`)
@@ -582,6 +592,10 @@ func normalizeName(name string) string {
 
 // namedDomains returns the registrable domains of addresses and host names
 // written in a display name.
+// nameDomainPattern finds host names, internationalized ones included, in a
+// display name: the ASCII pattern would read "Håndværker.dk" as rker.dk.
+var nameDomainPattern = regexp.MustCompile(`(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}[\p{L}\p{N}-]{0,61}[\p{L}\p{N}]`)
+
 func namedDomains(name string) []string {
 	var domains []string
 	for _, match := range emailPattern.FindAllStringSubmatch(name, 4) {
@@ -589,7 +603,7 @@ func namedDomains(name string) []string {
 			domains = append(domains, domain)
 		}
 	}
-	for _, host := range bareDomainPattern.FindAllString(name, 4) {
+	for _, host := range nameDomainPattern.FindAllString(name, 4) {
 		if domain, ok := registrableDomain(host); ok && !slices.Contains(domains, domain) {
 			domains = append(domains, domain)
 		}
@@ -630,6 +644,19 @@ func domainLabel(domain string) string {
 	return label
 }
 
+// labelTransliteration spells letters the way domains registered before
+// internationalized names write them, so håndværker.dk and haandvaerker.dk
+// name the same organization.
+var labelTransliteration = strings.NewReplacer("å", "aa", "æ", "ae", "ø", "oe", "ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss")
+
+// transliteratedLabel is domain's first label in Unicode, transliterated.
+func transliteratedLabel(domain string) string {
+	if unicodeDomain, err := idna.ToUnicode(domain); err == nil {
+		domain = unicodeDomain
+	}
+	return labelTransliteration.Replace(strings.ToLower(domainLabel(domain)))
+}
+
 // ipHost reports whether host is an address literal, including the
 // decimal, hexadecimal, and octal integer forms browsers accept.
 func ipHost(host string) bool {
@@ -664,7 +691,12 @@ func scriptURI(target string) bool {
 		}
 		return unicode.ToLower(r)
 	}, target)
-	return strings.HasPrefix(compact, "javascript:") || strings.HasPrefix(compact, "vbscript:") || strings.HasPrefix(compact, "data:")
+	if media, ok := strings.CutPrefix(compact, "data:"); ok {
+		// Inline images, such as a newsletter's tracking pixel, are inert;
+		// SVG can carry script.
+		return !strings.HasPrefix(media, "image/") || strings.HasPrefix(media, "image/svg")
+	}
+	return strings.HasPrefix(compact, "javascript:") || strings.HasPrefix(compact, "vbscript:")
 }
 
 // anchor is one HTML link with its visible text.

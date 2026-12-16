@@ -534,3 +534,31 @@ func TestDmarcResult_rejection_fields(t *testing.T) {
 		t.Error("rejection text should mention DMARC")
 	}
 }
+
+// Header names are case-insensitive: a peer's "Message-Id" must not get a
+// second, generated Message-ID beside it.
+func TestPeerMessageIDInAnyCaseIsKept(t *testing.T) {
+	var delivered []byte
+	c := makeTestServer(t, &Config{
+		ServerName:  "test.veksel",
+		DmarcPolicy: &DmarcPolicy{Mode: DmarcPolicyWarn},
+		Delivery: &Delivery{
+			ResolveRecipient: func(context.Context, string) (string, string, error) { return "folder", "user", nil },
+			AppendMessage: func(_ context.Context, _ string, data []byte, _ map[string]string) (string, error) {
+				delivered = data
+				return "item-1", nil
+			},
+		},
+	})
+	c.send("EHLO client.example.com")
+	c.send("MAIL FROM:<sender@example.net>")
+	c.send("RCPT TO:<recipient@example.com>")
+	c.send("DATA")
+	c.writeData("From: sender@example.net\r\nTo: recipient@example.com\r\nSubject: case\r\nMessage-Id: <peer@example.net>\r\n\r\nBody\r\n.\r\n")
+	if code, _, _ := c.readReply(); code != 250 {
+		t.Fatalf("DATA end: code=%d", code)
+	}
+	if count := strings.Count(strings.ToLower(string(delivered)), "\nmessage-id:"); count != 1 || !strings.Contains(string(delivered), "<peer@example.net>") {
+		t.Fatalf("delivered %d Message-ID fields:\n%s", count, delivered)
+	}
+}

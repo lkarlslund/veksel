@@ -329,7 +329,7 @@ compressed, and they appear in this order:
 | Member | Content |
 |---|---|
 | `config.toml` | The managed configuration, byte for byte |
-| `system.tar.gz` | The system store as a v2 logical backup: every namespace and key, with its own SHA-256 manifest and `system_schema_version` |
+| `system.tar.gz` | The system store as a v3 logical backup: every namespace and key (percent-escaped in the record name), with its own SHA-256 manifest and `system_schema_version` |
 | `accounts/<account-id>.tar.gz` | One portable account bundle per account, as made by account export: manifest, metadata records, items with their payloads and attachments, and item history, plus a digest of the logical image. An encrypted account's member is an [encrypted bundle](#bundles-and-backups) despite the name, and its manifest entry says `encrypted` |
 | `manifest.json` | Always last. Records the format (`veksel-installation`, version 1), the creation time, the Veksel version, the system backend and schema version, the account schema version, the size and SHA-256 of every other member, and each account's ID, login, storage root ID, and engine |
 

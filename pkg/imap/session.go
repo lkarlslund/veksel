@@ -592,6 +592,26 @@ type imapCode string
 const ()
 
 // dispatch routes commands based on current state and command name.
+// metricCommands are the commands counted under their own name; anything a
+// client invents, such as an HTTP request sent to the IMAP port, counts as
+// UNKNOWN so client input cannot mint metric series or store keys.
+var metricCommands = map[string]bool{
+	"APPEND": true, "AUTHENTICATE": true, "CAPABILITY": true, "CHECK": true, "CLOSE": true, "COMPRESS": true, "COPY": true,
+	"CREATE": true, "DELETE": true, "DELETEACL": true, "ENABLE": true, "EXAMINE": true, "EXPUNGE": true, "FETCH": true,
+	"GETACL": true, "GETMETADATA": true, "GETQUOTA": true, "GETQUOTAROOT": true, "ID": true, "IDLE": true, "LIST": true,
+	"LISTRIGHTS": true, "LOGIN": true, "LOGOUT": true, "LSUB": true, "MOVE": true, "MYRIGHTS": true, "NAMESPACE": true,
+	"NOOP": true, "NOTIFY": true, "RENAME": true, "SEARCH": true, "SELECT": true, "SETACL": true, "SETMETADATA": true,
+	"SORT": true, "STARTTLS": true, "STATUS": true, "STORE": true, "SUBSCRIBE": true, "THREAD": true, "UID": true,
+	"UNSELECT": true, "UNSUBSCRIBE": true,
+}
+
+func metricCommand(cmd string) string {
+	if metricCommands[cmd] {
+		return cmd
+	}
+	return "UNKNOWN"
+}
+
 func (s *Session) dispatch(tag, cmd string, args []string) {
 	normalizedArgs, err := s.normalizeMailboxArguments(cmd, args)
 	if err != nil {
@@ -613,7 +633,7 @@ func (s *Session) dispatch(tag, cmd string, args []string) {
 
 	// Track IMAP commands
 	if s.cfg.Metrics != nil {
-		s.cfg.Metrics.IncrementCounter("imap_commands_total", map[string]string{"command": cmd})
+		s.cfg.Metrics.IncrementCounter("imap_commands_total", map[string]string{"command": metricCommand(cmd)})
 	}
 	logger.Debug("imap: dispatch", "session", s.id, "command", cmd, "state", s.curState)
 	// Commands valid in all states

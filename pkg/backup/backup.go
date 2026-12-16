@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	logpkg "github.com/lkarlslund/veksel/pkg/log"
@@ -89,7 +91,7 @@ func BackupContext(ctx context.Context, s store.Store, w io.Writer, backend stri
 		if err != nil {
 			return err
 		}
-		meta := Metadata{Version: "v2", Timestamp: time.Now().UTC(), Backend: backend, Namespaces: namespaces, TotalKeys: totalKeys, SchemaVersion: schemaVersion}
+		meta := Metadata{Version: archiveVersion, Timestamp: time.Now().UTC(), Backend: backend, Namespaces: namespaces, TotalKeys: totalKeys, SchemaVersion: schemaVersion}
 		metaBytes, err := json.Marshal(meta)
 		if err != nil {
 			return fmt.Errorf("marshal metadata: %w", err)
@@ -109,10 +111,14 @@ func BackupContext(ctx context.Context, s store.Store, w io.Writer, backend stri
 				if err != nil {
 					return fmt.Errorf("get %s/%s: %w", namespace, key, err)
 				}
-				if err := writeRecord(tarWriter, namespace+"/"+key, value, meta.Timestamp); err != nil {
+				if key == "" {
+					return fmt.Errorf("namespace %s holds an empty key", namespace)
+				}
+				name := namespace + "/" + archiveKey(key)
+				if err := writeRecord(tarWriter, name, value, meta.Timestamp); err != nil {
 					return fmt.Errorf("write %s/%s: %w", namespace, key, err)
 				}
-				manifest.Records = append(manifest.Records, digestRecord(namespace+"/"+key, value))
+				manifest.Records = append(manifest.Records, digestRecord(name, value))
 				manifest.TotalBytes += int64(len(value))
 			}
 		}
@@ -127,6 +133,22 @@ func BackupContext(ctx context.Context, s store.Store, w io.Writer, backend stri
 		return nil
 	})
 	return errors.Join(backupErr, tarWriter.Close(), gzipWriter.Close())
+}
+
+// archiveVersion is the logical format written. v3 percent-escapes each key
+// in its record name, so keys holding "//", "/./" or a leading dot, which a
+// client can introduce through metric labels and the like, still form clean
+// archive paths; v1 and v2 stored keys verbatim.
+const archiveVersion = "v3"
+
+// archiveKey escapes key for a v3 record name: no slash, and no leading dot
+// that could form a "." or ".." path segment.
+func archiveKey(key string) string {
+	escaped := url.PathEscape(key)
+	if strings.HasPrefix(escaped, ".") {
+		escaped = "%2E" + escaped[1:]
+	}
+	return escaped
 }
 
 func digestRecord(name string, value []byte) ManifestRecord {

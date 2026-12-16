@@ -80,7 +80,8 @@ func TestPhishingSymbolsFireWithEvidence(t *testing.T) {
 		{"display domain", phishMessage("pass", "", `From: "Microsoft.com Security" <x@mailer-host.net>`), symbolPhishDisplayAddr, "Microsoft.com Security"},
 		{"local user name", phishMessage("pass", "", `From: "alice  ANDERSEN" <ceo.alice@gmail.com>`), symbolPhishInternalName, "alice  ANDERSEN"},
 		{"homoglyph local user", phishMessage("pass", "", `From: "Аlice Andersen" <a@gmail.com>`), symbolPhishInternalName, "Аlice Andersen"},
-		{"hosted domain name", phishMessage("pass", "", `From: "AcmeCorp IT Helpdesk" <it@helpdesk-mail.net>`), symbolPhishInternalName, "AcmeCorp IT Helpdesk ~ acmecorp.com"},
+		{"hosted domain name", phishMessage("none", "", `From: "AcmeCorp IT Helpdesk" <it@helpdesk-mail.net>`), symbolPhishInternalName, "AcmeCorp IT Helpdesk ~ acmecorp.com"},
+		{"local name relayed by a signed service", phishMessage("pass", "", `From: "Alice Andersen" <notifications@code-host.example>`), symbolPhishInternalNameSigned, "Alice Andersen"},
 		{"lookalike sender", phishMessage("pass", "", "From: billing@acmec0rp.com"), symbolPhishLookalike, "acmec0rp.com ~ acmecorp.com"},
 		{"edit distance sender", phishMessage("pass", "", "From: billing@acmecrop.com"), symbolPhishLookalike, "acmecrop.com ~ acmecorp.com"},
 		{"rn for m", phishMessage("pass", "", "From: x@bankofarnerica.com"), symbolPhishLookalike, "bankofarnerica.com ~ bankofamerica.com"},
@@ -315,5 +316,28 @@ func TestMixedScriptDisplayNameIsPhishing(t *testing.T) {
 		if symbols := phishSymbols(t, engine, phishMessage("none", "", "From: "+from, "Subject: Hej")); len(symbols) != 0 {
 			t.Errorf("%s: symbols = %+v", from, symbols)
 		}
+	}
+}
+
+// Newsletter traits that are not phishing: the recipient's address
+// percent-encoded in a link, an inline tracking pixel, and a sender name
+// written as an encoded word that spells the sender's domain in Danish.
+func TestNewsletterTraitsAreNotPhishing(t *testing.T) {
+	engine := phishEngine(t)
+	body := `<a href="https://news.example.net/unsubscribe?email=alice%40acmecorp.com&amp;r=x%2540acmecorp.com">Afmeld</a>` +
+		`<img src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==">` +
+		"<p>email=alice%40acmecorp.com</p>"
+	symbols := phishSymbols(t, engine, phishMessage("pass", body, `From: "=?utf-8?Q?H=C3=A5ndv=C3=A6rker.dk?=" <info@haandvaerker.dk>`, "Subject: Nyhedsbrev"))
+	if len(symbols) != 0 {
+		t.Fatalf("symbols = %+v", symbols)
+	}
+	// A script data URI still counts, and an encoded name naming another
+	// domain still mismatches.
+	symbols = phishSymbols(t, engine, phishMessage("pass", `<a href="data:text/html;base64,PHNjcmlwdD4=">Open</a>`, `From: "=?utf-8?Q?support=40paypal.com?=" <x@mailer-host.net>`))
+	if _, ok := symbols[symbolPhishURLScript]; !ok {
+		t.Errorf("data:text/html missing PHISH_URL_SCRIPT: %+v", symbols)
+	}
+	if _, ok := symbols[symbolPhishDisplayAddr]; !ok {
+		t.Errorf("encoded display address missing PHISH_DISPLAY_ADDR: %+v", symbols)
 	}
 }

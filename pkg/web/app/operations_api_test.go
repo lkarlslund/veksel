@@ -150,7 +150,7 @@ func TestAdminSystemBackupRestoresIntoRunningServer(t *testing.T) {
 	if status != http.StatusOK || header.Get("Content-Type") != "application/gzip" {
 		t.Fatalf("system backup = %d %q", status, header.Get("Content-Type"))
 	}
-	if meta, err := backup.ValidateBackup(bytes.NewReader(archive)); err != nil || meta.Version != "v2" {
+	if meta, err := backup.ValidateBackup(bytes.NewReader(archive)); err != nil || meta.Version != "v3" {
 		t.Fatalf("system backup = %+v, %v", meta, err)
 	}
 	if status, _, _ := keyDo(t, http.MethodPost, base+"/api/v1/admin/backup/download?scope=bogus", key, nil); status != http.StatusBadRequest {

@@ -160,7 +160,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(context.WithValue(r.Context(), davErrorStateKey{}, &davErrorState{}))
 	start := time.Now()
 	if h.config.Metrics != nil {
-		h.config.Metrics.IncrementCounter("caldav_requests_total", map[string]string{"method": r.Method})
+		h.config.Metrics.IncrementCounter("caldav_requests_total", map[string]string{"method": metricMethod(r.Method)})
 		defer func() {
 			h.config.Metrics.ObserveHistogram("caldav_request_duration_seconds", time.Since(start).Seconds(), map[string]string{"method": r.Method})
 		}()
@@ -357,4 +357,19 @@ func (h *Handler) propfindServiceRoot(w http.ResponseWriter, r *http.Request) {
 	}}
 	requestFor(pf).restrict(responses)
 	writeMultistatus(w, responses)
+}
+
+// metricMethods are the request methods counted under their own name; any
+// other method a client sends counts as OTHER, so client input cannot mint
+// metric series.
+var metricMethods = map[string]bool{
+	"GET": true, "HEAD": true, "POST": true, "PUT": true, "DELETE": true, "OPTIONS": true, "PROPFIND": true, "PROPPATCH": true,
+	"MKCOL": true, "MKCALENDAR": true, "REPORT": true, "COPY": true, "MOVE": true, "LOCK": true, "UNLOCK": true, "ACL": true,
+}
+
+func metricMethod(method string) string {
+	if metricMethods[method] {
+		return method
+	}
+	return "OTHER"
 }

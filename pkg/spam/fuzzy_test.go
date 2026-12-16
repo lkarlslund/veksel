@@ -123,14 +123,23 @@ func TestFuzzyJunkMovesTeachAndNotJunkForgets(t *testing.T) {
 	}
 }
 
-func TestFuzzyLearnsFromHighScoringSpamButNotFromItself(t *testing.T) {
+func TestFuzzyLearnsFromRejectedSpamButNotFromItself(t *testing.T) {
 	f := newFuzzyFixture(t)
 	body := fuzzyText(20, 120)
 	junk := map[string]string{"x-spam-test": "1"}
+	// Junk alone does not teach: a legitimate message that crossed the junk
+	// threshold once must not mark its successors as known spam.
 	f.engine.config.Thresholds = Thresholds{Junk: 0.5, Reject: 100}
-	first := f.check(t, body, 1, junk)
-	if first.Action != ActionJunk {
+	if first := f.check(t, body, 1, junk); first.Action != ActionJunk {
 		t.Fatalf("test message is not junk: %+v", first)
+	}
+	if got := f.fuzzy.spam.Len(); got != 0 {
+		t.Fatalf("junk taught %d signatures", got)
+	}
+	f.engine.config.Thresholds = Thresholds{Junk: 0.2, Reject: 0.5}
+	first := f.check(t, body, 1, junk)
+	if first.Action != ActionReject {
+		t.Fatalf("test message is not rejected: %+v", first)
 	}
 	if got := f.fuzzy.spam.Len(); got != 1 {
 		t.Fatalf("learned %d signatures", got)
@@ -141,7 +150,7 @@ func TestFuzzyLearnsFromHighScoringSpamButNotFromItself(t *testing.T) {
 		t.Fatalf("an automatic signature scored %+v, %v", symbol, found)
 	}
 	// Matching itself never strengthens the signature: only the fuzzy symbol made it junk.
-	f.engine.config.Thresholds = Thresholds{Junk: first.Score + 0.1, Reject: 100}
+	f.engine.config.Thresholds = Thresholds{Junk: 0.2, Reject: first.Score + 0.1}
 	before := f.fuzzy.spam.Front().Value.(*fuzzyEntry).weight
 	f.check(t, body, 3, junk)
 	if weight := f.fuzzy.spam.Front().Value.(*fuzzyEntry).weight; weight != before {

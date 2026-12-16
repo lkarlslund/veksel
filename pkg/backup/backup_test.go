@@ -79,8 +79,8 @@ func TestBackupCreatesValidTarGz(t *testing.T) {
 		t.Fatalf("ValidateBackup: %v", err)
 	}
 
-	if meta.Version != "v2" {
-		t.Fatalf("Version: got %q want %q", meta.Version, "v2")
+	if meta.Version != "v3" {
+		t.Fatalf("Version: got %q want %q", meta.Version, "v3")
 	}
 	if meta.Backend != "json" {
 		t.Fatalf("Backend: got %q want %q", meta.Backend, "json")
@@ -101,7 +101,7 @@ func TestVerifyDetectsRepackedRecordCorruptionAndRestoreDoesNotMutate(t *testing
 		t.Fatal(err)
 	}
 	verification, err := backup.Verify(bytes.NewReader(data))
-	if err != nil || !verification.Verified || verification.Algorithm != "sha256" || verification.Records != 8 || verification.Metadata.Version != "v2" {
+	if err != nil || !verification.Verified || verification.Algorithm != "sha256" || verification.Records != 8 || verification.Metadata.Version != "v3" {
 		t.Fatalf("verification = %#v, %v", verification, err)
 	}
 	corrupt := rewriteBackup(t, data, func(name string, value []byte) (bool, []byte) {
@@ -571,6 +571,40 @@ func TestBackupAndRestoreBinaryData(t *testing.T) {
 	for i := range original {
 		if val[i] != original[i] {
 			t.Fatalf("byte[%d]: got 0x%02x want 0x%02x", i, val[i], original[i])
+		}
+	}
+}
+
+// Store keys are arbitrary: a metric label taken from a client's command,
+// such as "HTTPS://192.0.2.1:993/", once made every backup fail
+// verification. Such keys must back up, verify and restore unchanged.
+func TestKeysThatAreNotCleanPathsRoundTrip(t *testing.T) {
+	source := newTestStore(t)
+	populateStore(t, source)
+	if err := source.CreateNamespace(t.Context(), "metrics"); err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{"imap_commands_total{command=HTTPS://192.0.2.1:993/}#1", ".", "..", "a/./b", "trailing/", "100%", "%2F", "plain"}
+	for index, key := range keys {
+		if err := source.Set(t.Context(), "metrics", key, []byte{byte(index)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := backup.BackupToBytes(source, "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.Verify(bytes.NewReader(data)); err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	destination := newTestStore(t)
+	if _, err := backup.Restore(destination, bytes.NewReader(data), backup.Replace); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	for index, key := range keys {
+		value, err := destination.Get(t.Context(), "metrics", key)
+		if err != nil || len(value) != 1 || value[0] != byte(index) {
+			t.Errorf("key %q restored as %v, %v", key, value, err)
 		}
 	}
 }

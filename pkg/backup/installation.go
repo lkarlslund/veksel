@@ -27,7 +27,7 @@ import (
 // An installation archive is an uncompressed tar whose members are, in order:
 //
 //	config.toml                     managed configuration (optional)
-//	system.tar.gz                   system store, v2 logical backup format
+//	system.tar.gz                   system store, v3 logical backup format
 //	accounts/<account-id>.tar.gz    one portable account bundle per account
 //	manifest.json                   InstallationManifest, always last
 //

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/idna"
@@ -70,6 +71,10 @@ func scanURIDomains(body content, max int) []string {
 				return domains
 			}
 		}
+		// Links carry addresses percent-encoded, often twice, as in
+		// "?email=user%2540example.com"; read as text, "%40example.com"
+		// would yield the bogus host "40example.com".
+		text = percentDecode(text)
 		for _, match := range emailPattern.FindAllStringSubmatch(text, -1) {
 			if !add(match[1]) {
 				return domains
@@ -82,6 +87,26 @@ func scanURIDomains(body content, max int) []string {
 		}
 	}
 	return domains
+}
+
+var percentEscape = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
+// percentDecode undoes up to three layers of percent-encoding, leaving
+// malformed escapes as they are.
+func percentDecode(text string) string {
+	for range 3 {
+		if !percentEscape.MatchString(text) {
+			break
+		}
+		text = percentEscape.ReplaceAllStringFunc(text, func(escape string) string {
+			value, err := strconv.ParseUint(escape[1:], 16, 8)
+			if err != nil {
+				return escape
+			}
+			return string([]byte{byte(value)})
+		})
+	}
+	return text
 }
 
 // deobfuscate undoes defanged dots so "evil[.]com" is checked as evil.com.

@@ -1467,6 +1467,7 @@ score can be overridden with `antispam_symbol_scores`.
 |---|---:|---|
 | `PHISH_DISPLAY_ADDR` | 3 | The From display name contains an address or domain (`"support@paypal.com" <x@mailer.net>`) on another organizational domain; a sibling suffix of the same name (`Amazon.com` from `amazon.de`) is allowed |
 | `PHISH_INTERNAL_NAME` | 2.5 | A sender outside the hosted domains uses a local user's multi-word display name (case, spacing, and homoglyphs ignored) or names a hosted domain (`AcmeCorp IT` for `acmecorp.com`) |
+| `PHISH_INTERNAL_NAME_SIGNED` | 0.5 | The same, from a non-freemail domain that passed DMARC, as services relaying a person's activity under their name do (code hosts, social networks) |
 | `PHISH_LOOKALIKE_DOMAIN` | 4 | A From, Reply-To, or link domain imitates a hosted domain or protected brand: the same Unicode TR39-style skeleton (Cyrillic/Greek homoglyphs, `0`/`o`, `1`/`l`/`I`, `rn`/`m`, `vv`/`w`, accents), an edit distance of 1 (labels of 5+ characters) or 2 (9+), or the name as one hyphenated part (`paypal-secure.net`); the genuine domain and the same name under another suffix are not flagged |
 | `PHISH_MIXED_SCRIPT` | 3 | A word of the sender's display name (such as `Nοrdісwау` with Greek and Cyrillic letters), or an internationalized (punycode) domain label, mixes scripts outside the TR39 highly restrictive combinations (Latin with Han/Kana, Han/Bopomofo, or Han/Hangul); single-script IDNs such as `münchen.de` or `яндекс.рф` pass |
 | `PHISH_REPLYTO_MISMATCH` | 1.5 | Reply-To is on another organizational domain while From is a freemail provider or a hosted domain |
@@ -1732,8 +1733,10 @@ cut into four-word shingles, and sketched as a 64-slot MinHash, so changed
 names, numbers, links, and spacing keep a body similar. Bodies under 20
 words are not compared. The engine stores signatures of messages users move
 into Junk (the same move observer as the classifier and reputation, counting
-three times) and of deliveries scored at Junk or above without counting
-fuzzy or bulk symbols (one). Weights halve every 14 days, at most 5,000
+three times) and of deliveries scored at the reject threshold without
+counting fuzzy or bulk symbols (one); mail that merely reaches Junk does not
+teach it, so one misjudged newsletter cannot mark its later issues as known
+spam. Weights halve every 14 days, at most 5,000
 signatures are kept with the least recently updated evicted first, and the
 state is saved every five minutes and on shutdown. A body at or above
 `antispam_fuzzy_threshold` adds `FUZZY_SPAM` (default 4), scaled by the

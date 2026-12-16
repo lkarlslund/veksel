@@ -339,7 +339,10 @@ func (e *Engine) scoreFuzzy(symbols *symbolSet, headers map[string]string, body 
 			score += symbol.Score
 		}
 	}
-	if action := e.config.Thresholds.Action(score); action == ActionJunk || action == ActionReject {
+	// Only mail certain enough to reject teaches the matcher on its own: a
+	// legitimate newsletter that crossed the junk threshold once would
+	// otherwise score its next issue as known spam, and every later one.
+	if e.config.Thresholds.Action(score) == ActionReject {
 		fuzzy.learnLocked(sig, fuzzyAutoWeight)
 	}
 }

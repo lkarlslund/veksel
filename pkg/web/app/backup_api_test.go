@@ -37,7 +37,7 @@ func TestAdminBackupDownloadAndVerifyWorkflow(t *testing.T) {
 		t.Fatalf("download content type = %q", got)
 	}
 	verification, err := backup.VerifyArchive(t.Context(), bytes.NewReader(archive), t.TempDir())
-	if err != nil || verification.Kind != backup.ArchiveKindInstallation || !verification.Verified || verification.Metadata.Version != "v2" {
+	if err != nil || verification.Kind != backup.ArchiveKindInstallation || !verification.Verified || verification.Metadata.Version != "v3" {
 		t.Fatalf("download verification = %#v, %v", verification, err)
 	}
 	keysBefore, err := ts.Store().List(t.Context(), "users")

@@ -157,7 +157,7 @@ func spamSymbolNames(result spam.Result) []string {
 // spamPolicySender is the identity personal allow and block lists match:
 // the From header, else the envelope sender.
 func (s *Session) spamPolicySender(headers map[string]string) string {
-	if from := headers["From"]; from != "" {
+	if from := smtpHeaderValue(headers, "From"); from != "" {
 		return from
 	}
 	return s.envelopeSender
