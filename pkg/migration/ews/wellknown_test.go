@@ -30,7 +30,7 @@ func danishMailbox(t *testing.T, wellKnown bool) *Source {
 				return
 			}
 			var out strings.Builder
-			for _, id := range []string{"f-indbakke", "f-sendt", "f-kladder", "f-slettet", ""} {
+			for _, id := range []string{"f-indbakke", "f-sendt", "f-kladder", "f-slettet", "", "f-kalender", "f-kontakter"} {
 				if id == "" {
 					out.WriteString(`<m:GetFolderResponseMessage ResponseClass="Error"><m:ResponseCode>ErrorFolderNotFound</m:ResponseCode></m:GetFolderResponseMessage>`)
 					continue
@@ -39,11 +39,13 @@ func danishMailbox(t *testing.T, wellKnown bool) *Source {
 			}
 			_, _ = io.WriteString(w, ewsEnvelope(`<m:GetFolderResponse><m:ResponseMessages>`+out.String()+`</m:ResponseMessages></m:GetFolderResponse>`))
 		case strings.Contains(request, "msgfolderroot"):
-			folder := func(id, name string) string {
-				return `<t:Folder><t:FolderId Id="` + id + `"/><t:FolderClass>IPF.Note</t:FolderClass><t:DisplayName>` + name + `</t:DisplayName><t:TotalCount>1</t:TotalCount></t:Folder>`
+			folderOf := func(class, id, name string) string {
+				return `<t:Folder><t:FolderId Id="` + id + `"/><t:FolderClass>` + class + `</t:FolderClass><t:DisplayName>` + name + `</t:DisplayName><t:TotalCount>1</t:TotalCount></t:Folder>`
 			}
+			folder := func(id, name string) string { return folderOf("IPF.Note", id, name) }
 			_, _ = io.WriteString(w, ewsEnvelope(`<m:FindFolderResponse><m:ResponseMessages><m:FindFolderResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:RootFolder><t:Folders>`+
 				folder("f-indbakke", "Indbakke")+folder("f-sendt", "Sendt post")+folder("f-kladder", "Kladder")+folder("f-slettet", "Slettet post")+folder("f-sent", "Sent")+
+				folderOf("IPF.Appointment", "f-kalender", "Kalender")+folderOf("IPF.Contact", "f-kontakter", "Kontaktpersoner")+folder("f-mailkalender", "Calendar")+
 				`</t:Folders></m:RootFolder></m:FindFolderResponseMessage></m:ResponseMessages></m:FindFolderResponse>`))
 		default:
 			_, _ = io.WriteString(w, ewsEnvelope(`<m:FindFolderResponse><m:ResponseMessages><m:FindFolderResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:RootFolder><t:Folders/></m:RootFolder></m:FindFolderResponseMessage></m:ResponseMessages></m:FindFolderResponse>`))
@@ -71,13 +73,15 @@ func specialUses(t *testing.T, source *Source) map[string]string {
 }
 
 // Exchange names well-known folders in the mailbox's language; the
-// distinguished folder IDs identify them, and an ordinary folder that
-// happens to be called "Sent" stays ordinary.
+// distinguished folder IDs identify them, so the Danish calendar and address
+// book become the defaults, and an ordinary folder that happens to be called
+// "Sent" stays ordinary.
 func TestFoldersRecognisesLocalizedWellKnownFolders(t *testing.T) {
 	got := specialUses(t, danishMailbox(t, true))
 	want := map[string]string{
 		"Indbakke": model.SpecialUseInbox, "Sendt post": model.SpecialUseSent, "Kladder": model.SpecialUseDrafts,
 		"Slettet post": model.SpecialUseTrash, "Sent": "",
+		"Kalender": model.SpecialUseCalendar, "Kontaktpersoner": model.SpecialUseContacts, "Calendar": "",
 	}
 	for name, special := range want {
 		if got[name] != special {
@@ -87,10 +91,12 @@ func TestFoldersRecognisesLocalizedWellKnownFolders(t *testing.T) {
 }
 
 // Without GetFolder the localized display names still identify the
-// well-known folders.
+// well-known folders, but only on folders of the matching type: a mail
+// folder called "Calendar" is not the default calendar.
 func TestFoldersFallsBackToLocalizedNames(t *testing.T) {
 	got := specialUses(t, danishMailbox(t, false))
-	for name, special := range map[string]string{"Indbakke": model.SpecialUseInbox, "Sendt post": model.SpecialUseSent, "Kladder": model.SpecialUseDrafts, "Slettet post": model.SpecialUseTrash} {
+	for name, special := range map[string]string{"Indbakke": model.SpecialUseInbox, "Sendt post": model.SpecialUseSent, "Kladder": model.SpecialUseDrafts, "Slettet post": model.SpecialUseTrash,
+		"Kalender": model.SpecialUseCalendar, "Kontaktpersoner": model.SpecialUseContacts, "Calendar": ""} {
 		if got[name] != special {
 			t.Errorf("%s: special use %q, want %q", name, got[name], special)
 		}

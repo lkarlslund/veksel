@@ -142,9 +142,9 @@ func (s *Source) Folders(ctx context.Context) ([]migration.Folder, error) {
 			}
 			switch {
 			case wellKnown != nil:
-				folder.Special = wellKnown[remoteID]
+				folder.Special = specialForType(wellKnown[remoteID], folder.Type)
 			case parent.SourceID == "":
-				folder.Special = specialFolderByName(folder.Name)
+				folder.Special = specialForType(specialFolderByName(folder.Name), folder.Type)
 			}
 			s.folders[folder.ID] = folder
 			result = append(result, folder)
@@ -463,6 +463,8 @@ var wellKnownSpecialUse = []struct{ id, special string }{
 	{"drafts", model.SpecialUseDrafts},
 	{"deleteditems", model.SpecialUseTrash},
 	{"junkemail", model.SpecialUseJunk},
+	{"calendar", model.SpecialUseCalendar},
+	{"contacts", model.SpecialUseContacts},
 }
 
 // wellKnownFolders asks Exchange which folders are its well-known ones and
@@ -507,10 +509,12 @@ var specialFolderNames = map[string]string{
 	"inbox": model.SpecialUseInbox, "sent": model.SpecialUseSent, "sent items": model.SpecialUseSent,
 	"drafts": model.SpecialUseDrafts, "trash": model.SpecialUseTrash, "deleted items": model.SpecialUseTrash,
 	"junk": model.SpecialUseJunk, "junk email": model.SpecialUseJunk, "junk e-mail": model.SpecialUseJunk,
+	"calendar": model.SpecialUseCalendar, "contacts": model.SpecialUseContacts,
 	// Danish
 	"indbakke": model.SpecialUseInbox, "sendt post": model.SpecialUseSent, "sendte elementer": model.SpecialUseSent,
 	"kladder": model.SpecialUseDrafts, "slettet post": model.SpecialUseTrash, "slettede elementer": model.SpecialUseTrash,
 	"uønsket mail": model.SpecialUseJunk, "uønsket e-mail": model.SpecialUseJunk,
+	"kalender": model.SpecialUseCalendar, "kontaktpersoner": model.SpecialUseContacts, "kontakter": model.SpecialUseContacts,
 	// Norwegian
 	"innboks": model.SpecialUseInbox, "sendte e-poster": model.SpecialUseSent, "utkast": model.SpecialUseDrafts,
 	"søppelpost": model.SpecialUseJunk, "useriøs e-post": model.SpecialUseJunk,
@@ -521,6 +525,25 @@ var specialFolderNames = map[string]string{
 	"posteingang": model.SpecialUseInbox, "gesendete elemente": model.SpecialUseSent, "gesendete objekte": model.SpecialUseSent,
 	"entwürfe": model.SpecialUseDrafts, "gelöschte elemente": model.SpecialUseTrash, "gelöschte objekte": model.SpecialUseTrash,
 	"junk-e-mail": model.SpecialUseJunk,
+}
+
+// specialForType keeps a special use only on a folder of the matching type:
+// the default calendar and address book are calendar and contact folders,
+// every other well-known folder holds mail.
+func specialForType(special string, folderType model.FolderType) string {
+	want := model.FolderTypeMail
+	switch special {
+	case "":
+		return ""
+	case model.SpecialUseCalendar:
+		want = model.FolderTypeCalendar
+	case model.SpecialUseContacts:
+		want = model.FolderTypeContacts
+	}
+	if folderType != want {
+		return ""
+	}
+	return special
 }
 
 // specialFolderByName recognises a top-level well-known folder by its
