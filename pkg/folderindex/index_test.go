@@ -9,6 +9,7 @@ import (
 
 	"github.com/lkarlslund/veksel/pkg/model"
 	"github.com/lkarlslund/veksel/pkg/service"
+	"github.com/lkarlslund/veksel/pkg/store"
 	"github.com/lkarlslund/veksel/pkg/store/jsonstore"
 )
 
@@ -176,5 +177,77 @@ func TestSnapshotCacheDiscardsFailedChangesAndStaysBounded(t *testing.T) {
 	}
 	if index.entries["test-name\x00folder"].cached.Load() != nil {
 		t.Fatal("least recently used snapshot was not evicted")
+	}
+}
+
+// journalSpace serves one folder whose item changes are recorded in a
+// journal, like the account's change store.
+type journalSpace struct {
+	*testSpace
+	current string
+	records []service.ChangeRecord
+}
+
+func (s *journalSpace) CurrentChangeState(context.Context, service.AccessContext, service.ChangeScope) (string, error) {
+	return s.current, nil
+}
+
+func (s *journalSpace) ListChanges(_ context.Context, _ service.AccessContext, _ service.ChangeScope, state string, _ int) (service.ChangePage, error) {
+	page := service.ChangePage{OldState: state, NewState: s.current, CurrentState: s.current}
+	if state != s.current {
+		page.Records = s.records
+	}
+	return page, nil
+}
+
+func (s *journalSpace) GetItem(_ context.Context, _ service.AccessContext, id string) (model.Item, error) {
+	for _, item := range s.items {
+		if item.ID == id {
+			return item, nil
+		}
+	}
+	return model.Item{}, fmt.Errorf("item %s: %w", id, store.ErrNotFound)
+}
+
+// A caller holding a folder read before a change committed must not move
+// the projection's checkpoint past that change: the projection would then
+// never learn it, and an unread count would stay wrong for good.
+func TestStaleFolderDoesNotSkipAChangeCommittedMeanwhile(t *testing.T) {
+	backend, err := jsonstore.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = backend.Close() })
+	base := &testSpace{
+		folder: model.Folder{ID: "inbox", HighestModSeq: 1, ItemCount: 1, Indexes: []model.FolderIndex{{Name: "test-name", Version: 3}}},
+		items:  []model.Item{{ID: "message", FolderID: "inbox", Name: "unread"}},
+	}
+	space := &journalSpace{testSpace: base, current: "c1"}
+	index := New(backend)
+	access := service.UserAccess("alice", "test")
+	if err := index.WithSnapshot(t.Context(), space, access, base.folder, testDefinition{}, func(*Snapshot) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	listed := base.folder
+	// The message is marked read after the caller listed its folders.
+	base.items[0].Name = "read"
+	base.folder.HighestModSeq = 2
+	space.current = "c2"
+	space.records = []service.ChangeRecord{{Sequence: 2, Changes: []service.Change{{Object: service.ChangeObjectItem, Operation: service.ChangeUpdate, ID: "message", FolderID: "inbox"}}}}
+	value := func(folder model.Folder) string {
+		t.Helper()
+		var got string
+		if err := index.WithSnapshot(t.Context(), space, access, folder, testDefinition{}, func(snapshot *Snapshot) error {
+			return json.Unmarshal(snapshot.Buckets["all"][0].Value, &got)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := value(listed); got != "read" {
+		t.Fatalf("with the folder listed before the change = %q", got)
+	}
+	if got := value(base.folder); got != "read" {
+		t.Fatalf("after the folder caught up = %q", got)
 	}
 }

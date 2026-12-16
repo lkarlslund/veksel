@@ -32,11 +32,13 @@ import (
 const (
 	listVersion = 1
 	// listRevision 2 adds the conversation keys to each projected message;
-	// 3 decodes RFC 2047 encoded-words in the stored presentation headers.
-	listRevision  = 3
+	// 3 decodes RFC 2047 encoded-words in the stored presentation headers;
+	// 4 rebuilds projections whose checkpoint skipped concurrent changes.
+	listRevision  = 4
 	unseenVersion = 1
-	// unseenRevision 1 adds the flagged bucket to the unread projection.
-	unseenRevision = 1
+	// unseenRevision 1 adds the flagged bucket to the unread projection; 2
+	// rebuilds projections whose checkpoint skipped concurrent changes.
+	unseenRevision = 2
 	// PreviewRunes bounds the stored one-line body preview.
 	PreviewRunes  = 140
 	listBucket    = "m"

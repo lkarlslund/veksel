@@ -274,7 +274,25 @@ func (i *Index) withSnapshot(ctx context.Context, space service.FolderSpace, acc
 		if checkpointErr != nil {
 			return checkpointErr
 		}
+		// folder was read by the caller, possibly before a change to it
+		// committed. Only a folder read after the journal head proves the
+		// head holds nothing for it; otherwise catch up instead of moving
+		// the checkpoint past a change the projection never saw.
+		current := folder
 		if checkpoint != snapshot.Checkpoint {
+			if current, err = space.GetFolder(ctx, access, folder.ID); err != nil {
+				return err
+			}
+		}
+		if current.HighestModSeq != snapshot.HighestModSeq || current.ItemCount != snapshot.ItemCount {
+			snapshot, err = i.catchUp(ctx, space, access, current, definition, snapshot)
+			if errors.Is(err, service.ErrChangeStateExpired) {
+				snapshot, err = rebuild()
+			}
+			if err != nil {
+				return err
+			}
+		} else if checkpoint != snapshot.Checkpoint {
 			snapshot.Checkpoint = checkpoint
 			snapshot.dirty = true
 		}
