@@ -19,7 +19,7 @@ func TestMailTriageListUsesServerProjectionAndAccessibleControls(t *testing.T) {
 		"'/api/v1/workspace/mail/list?'", "filter:mailListFilter,sort:mailListSort", "filter:mailListFilter,sort:mailListSort,dir:mailListAscending?'asc':'desc',favorite_folder_ids:favoriteFolderIDs,recent_searches:recentMailSearches,search_scope:mailSearchScope",
 		"item.preview", "class=\"${snippet?'search-result-snippet':'message-preview'}\"", "'$Forwarded'", "'\\\\Answered'", "item.has_attachments",
 		// Hover quick actions stay keyboard reachable and never open the row.
-		"data-quick-action=\"${action}\"", "if(!event.target.closest('label,button'))openMessage(row,item)", "if(event.target!==row)return;",
+		"data-quick-action=\"${action}\"", "if(event.target.closest('label,button'))return;if(event.shiftKey||event.ctrlKey||event.metaKey)", "if(event.target!==row)return;",
 		// Folder unread counts and favorites.
 		"'/api/v1/workspace/folders?'+new URLSearchParams({include:'unread',first:", "if(!mailListBuilding)syncFolderUnread(currentFolder.id,Number(page.unread)||0)", "registerContextMenu('#mail-favorites .favorite-row'", "moveFavoriteFolder(folder.id,index+(event.key==='ArrowUp'?-1:1))",
 		// Counts and lists still building in the background update from events.

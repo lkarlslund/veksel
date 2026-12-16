@@ -23,7 +23,7 @@ func TestMailShortcutsUndoSendSnoozePinAndFollowUpContracts(t *testing.T) {
 		"['Insert','flag']", "['Ctrl+Q','read']", "['Ctrl+U','unread']", "['#','delete']", "['X','select']", "['?','help']",
 		"mailShortcutSets[mailPreferences.shortcuts]||mailShortcutSets.owa", "id='shortcut-help-dialog'", "openShortcutHelp",
 		// Shortcuts never fire in text entry, the composer, menus, or dialogs.
-		"event.target.closest('input,textarea,select,[contenteditable=\"true\"],#compose-form')||document.querySelector('dialog[open]')", "contextMenu.isOpen()",
+		"event.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable=\"true\"],#compose-form')||document.querySelector('dialog[open]')", "contextMenu.isOpen()",
 		"event.key==='Enter'){event.preventDefault();composeForm.requestSubmit()}",
 		// Undo send holds the saved draft server-side and reopens it on Undo.
 		"undo_seconds:undoSeconds", "undoSendToast(held,undoSeconds)", "'/cancel',{method:'POST'}", "reopenHeldDraft(held)", "watchHeldSend",

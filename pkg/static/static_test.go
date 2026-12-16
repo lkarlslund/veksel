@@ -4433,3 +4433,24 @@ func TestSyncProfilesShowCompactStatusLine(t *testing.T) {
 		}
 	}
 }
+
+// Shift+click selects a range of message rows and Ctrl/Cmd+click toggles one
+// row, instead of opening the message; mail shortcuts then act on the
+// selection, including while a row checkbox has focus.
+func TestMessageRowsSelectRangesWithShiftClick(t *testing.T) {
+	javascript, err := fs.ReadFile(Content, "js/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{
+		"if(event.shiftKey||event.ctrlKey||event.metaKey){event.preventDefault();selectFromClick(index,item,event.shiftKey)",
+		"items.findIndex(candidate=>candidate.id===openedItemID)",
+		"row.onmousedown=event=>{if(event.shiftKey",
+		"event.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable=\"true\"],#compose-form')",
+		"row('Select a range of messages',['Shift+click'])",
+	} {
+		if !strings.Contains(string(javascript), required) {
+			t.Errorf("message list does not contain %q", required)
+		}
+	}
+}
