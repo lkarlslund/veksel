@@ -220,7 +220,10 @@ Named keys are issued under user settings (`POST /api/v1/user/api-keys`).
 Everyone can issue `mcp.read` and `mcp.write` keys; only administrators can
 issue the REST scopes (`api.read`, `api.write`, `keys.manage`,
 `api.impersonate`), and a key-authenticated caller cannot issue or rotate a
-key holding scopes it lacks. Named keys created before scopes existed are
+key holding scopes it lacks. `GET /api/v1/user/api-keys/scopes` lists the
+scopes the caller may grant, with a label, a description and whether the
+scope only reads; the key dialog offers exactly those as checkboxes, with
+None, Read-only and Full presets. Named keys created before scopes existed are
 treated as `api.read` plus `keys.manage`.
 
 Only named keys authenticate. The older single key stored on a user record is

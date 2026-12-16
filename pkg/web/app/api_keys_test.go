@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -209,5 +210,60 @@ func TestRESTKeyScopesAreAdministratorOnlyAndCannotEscalate(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != http.StatusCreated {
 		t.Fatalf("non-admin MCP key status = %d", response.StatusCode)
+	}
+}
+
+func TestAPIKeyScopeChoicesFollowWhatTheCallerMayGrant(t *testing.T) {
+	server, typed := testApp(t)
+	admin := testClient(t)
+	setupAndLogin(t, server, admin, "alice")
+	if err := model.NewUserStore(typed).Create(t.Context(), "bob", "Bob", "password123"); err != nil {
+		t.Fatal(err)
+	}
+	user, _ := loginAs(t, server, "bob")
+
+	scopes := func(client *http.Client, key string) []string {
+		t.Helper()
+		request, err := http.NewRequest(http.MethodGet, server.URL+"/api/v1/user/api-keys/scopes", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key != "" {
+			request.Header.Set(apiKeyHeader, key)
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("scope choices status = %d", response.StatusCode)
+		}
+		var result struct {
+			Scopes []apiKeyScopeOption `json:"scopes"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+			t.Fatal(err)
+		}
+		names := make([]string, 0, len(result.Scopes))
+		for _, option := range result.Scopes {
+			if option.Label == "" || option.Description == "" {
+				t.Fatalf("scope %s lacks a label or description", option.Scope)
+			}
+			names = append(names, option.Scope)
+		}
+		return names
+	}
+
+	all := []string{model.APIKeyScopeMCPRead, model.APIKeyScopeMCPWrite, model.APIKeyScopeAPIRead, model.APIKeyScopeAPIWrite, model.APIKeyScopeAPIImpersonate, model.APIKeyScopeKeysManage}
+	if got := scopes(admin, ""); !slices.Equal(got, all) {
+		t.Fatalf("administrator choices = %v, want %v", got, all)
+	}
+	if got := scopes(user, ""); !slices.Equal(got, []string{model.APIKeyScopeMCPRead, model.APIKeyScopeMCPWrite}) {
+		t.Fatalf("user choices = %v", got)
+	}
+	limited := issueKey(t, typed, "alice", model.APIKeyScopeAPIRead, model.APIKeyScopeMCPRead)
+	if got := scopes(testClient(t), limited); !slices.Equal(got, []string{model.APIKeyScopeMCPRead, model.APIKeyScopeAPIRead}) {
+		t.Fatalf("limited key choices = %v", got)
 	}
 }

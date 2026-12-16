@@ -4268,26 +4268,27 @@ func TestShareLinksUseGuidedManagementAndFragmentBearerUI(t *testing.T) {
 	}
 }
 
-func TestMCPKeyUIRequiresExplicitWriteOptIn(t *testing.T) {
+func TestAPIKeyUIOffersAssignableScopesWithReadOnlyDefault(t *testing.T) {
 	javascript, err := fs.ReadFile(Content, "js/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, required := range []string{
-		`name="write_access" type="checkbox"`,
-		"Allow this client to change items",
-		"mcp.write",
-		"bounded draft, event, contact, and file creation or replacement",
-		"folder changes; flags, copies, moves, recoverable trash, and restoration",
-		"form.elements.write_access.checked?['mcp.write']:[]",
-		`name="rest_access"`,
+		"api('/api/v1/user/api-keys/scopes')",
+		`data-scope-preset="none"`,
+		`data-scope-preset="read"`,
+		`data-scope-preset="full"`,
+		"preset==='read'&&option.read_only",
+		"applyPreset('read');editor.showModal()",
+		`name="scope" value=`,
+		"Select at least one scope.",
 	} {
 		if !strings.Contains(string(javascript), required) {
-			t.Errorf("MCP credential UI does not contain %q", required)
+			t.Errorf("API key UI does not contain %q", required)
 		}
 	}
 	if strings.Contains(string(javascript), "window.confirm(") || strings.Contains(string(javascript), "window.prompt(") {
-		t.Error("MCP credential UI introduced a native browser dialog")
+		t.Error("API key UI introduced a native browser dialog")
 	}
 }
 

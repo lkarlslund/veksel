@@ -85,6 +85,35 @@ func (h *Handler) apiCreateUserAPIKey(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusCreated, projectUserAPIKey(*key, secret))
 }
 
+// apiKeyScopeOption describes one scope the key dialog offers. ReadOnly
+// scopes are the ones the read-only preset selects.
+type apiKeyScopeOption struct {
+	Scope       string `json:"scope"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+	ReadOnly    bool   `json:"read_only"`
+}
+
+var apiKeyScopeCatalog = []apiKeyScopeOption{
+	{model.APIKeyScopeMCPRead, "Read through MCP", "Model Context Protocol clients can search and read mail, calendars, contacts, tasks and files.", true},
+	{model.APIKeyScopeMCPWrite, "Change through MCP", "MCP clients can create drafts, events, contacts and files, change folders and flags, copy and move items, and use recoverable trash.", false},
+	{model.APIKeyScopeAPIRead, "Read the REST API", "Requests with the X-API-Key header can read through the same API this interface uses.", true},
+	{model.APIKeyScopeAPIWrite, "Change through the REST API", "Requests with the X-API-Key header can make changes through the same API this interface uses.", false},
+	{model.APIKeyScopeAPIImpersonate, "Act as other accounts", "With X-Veksel-Act-As and a reason in X-Veksel-Act-Reason, REST requests run as that account, for example to manage its mail. Every request is audited under your name.", false},
+	{model.APIKeyScopeKeysManage, "Manage API keys", "REST requests can create, rotate and revoke your API keys.", false},
+}
+
+// apiUserAPIKeyScopes lists the scopes the caller may put on a new key.
+func (h *Handler) apiUserAPIKeyScopes(w http.ResponseWriter, r *http.Request) {
+	options := make([]apiKeyScopeOption, 0, len(apiKeyScopeCatalog))
+	for _, option := range apiKeyScopeCatalog {
+		if status, _ := h.checkRequestedAPIKeyScopes(r, []string{option.Scope}); status == http.StatusOK {
+			options = append(options, option)
+		}
+	}
+	jsonResponse(w, http.StatusOK, map[string]any{"scopes": options})
+}
+
 // checkRequestedAPIKeyScopes admits MCP scopes for everyone and REST scopes
 // for administrators only. A key-authenticated caller cannot issue a key
 // with scopes it does not hold itself.

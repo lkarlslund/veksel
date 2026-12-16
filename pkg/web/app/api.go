@@ -64,6 +64,7 @@ func (h *Handler) registerAPI(api apiRouter) {
 	api.handle("POST /api/v1/user/eas-devices/{id}/wipe", h.apiWipeEASDevice)
 	api.handle("PATCH /api/v1/user/profile", h.apiUserProfile)
 	api.handle("GET /api/v1/user/api-keys", h.apiUserAPIKeys)
+	api.handle("GET /api/v1/user/api-keys/scopes", h.apiUserAPIKeyScopes)
 	api.handle("POST /api/v1/user/api-keys", h.apiCreateUserAPIKey)
 	api.handle("POST /api/v1/user/api-keys/{id}/rotate", h.apiRotateUserAPIKey)
 	api.handle("DELETE /api/v1/user/api-keys/{id}", h.apiDeleteUserAPIKey)
