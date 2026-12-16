@@ -831,6 +831,12 @@ func Validate(cfg *Config) error {
 	if cfg.DmarcAggregateRetentionDays < 7 || cfg.DmarcAggregateRetentionDays > 3650 {
 		return errors.New("dmarc_aggregate_retention_days must be between 7 and 3650")
 	}
+	if _, err := ParseDMARCReportAddresses(cfg.DmarcReportAddresses); err != nil {
+		return err
+	}
+	if cfg.DmarcReportRetentionDays < 7 || cfg.DmarcReportRetentionDays > 3650 {
+		return errors.New("dmarc_report_retention_days must be between 7 and 3650")
+	}
 	for key, value := range map[string]string{"webhook_base_delay": cfg.WebhookBaseDelay, "webhook_timeout": cfg.WebhookTimeout} {
 		d, err := time.ParseDuration(value)
 		if err != nil || d <= 0 {

@@ -10,7 +10,7 @@ func TestNamespacesAreCompleteAndUnique(t *testing.T) {
 		NSOAuth2Clients, NSOAuth2Tokens,
 		NSPasswordResets, NSWebhookDeliveries, NSWebhookOutbox, NSSessions, NSSecondFactors,
 		NSRoles, NSGroups, NSPolicyBindings, NSPolicyIndexes,
-		NSAuthorizationMetadata, NSSettings, NSMailPolicies, NSGreylisting, NSMTASTSPolicies, NSTLSRPT, NSDMARCAggregates, NSShareLinks,
+		NSAuthorizationMetadata, NSSettings, NSMailPolicies, NSGreylisting, NSMTASTSPolicies, NSTLSRPT, NSDMARCAggregates, NSDMARCReports, NSShareLinks,
 		NSAutomationRules, NSAutomationRuns, NSAutomationEvidence, NSIMIPState, NSBackupSchedule, NSDNSZones, NSDNSHostedZones, NSBans,
 		NSSenderRoutes, NSAddressRewrites, NSJournalRules, NSBCCRules, NSPGPKeys, NSCalendarFeeds, NSSchema,
 	}

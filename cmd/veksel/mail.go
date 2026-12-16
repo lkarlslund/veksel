@@ -108,7 +108,7 @@ func (s *server) openMailTelemetry() error {
 	s.dmarcAggregateSink = &s.delivery.dmarc
 	s.cleanupDMARCAggregates()
 	s.background.Every(24*time.Hour, false, s.cleanupDMARCAggregates)
-	return nil
+	return s.openDMARCReports(ctx)
 }
 
 // pruneMessageTrace removes trace records older than the current retention.
@@ -335,6 +335,7 @@ func (s *server) startReportDelivery() error {
 	s.appHandler.ConfigureOutboundTLS(s.mtaSTS, s.tlsReporter, tlsReportSchedulerRunning)
 	s.appHandler.ConfigureDANE(s.daneStatus)
 	s.appHandler.ConfigureDMARCAggregates(s.dmarcAggregates, &s.delivery.dmarc, false)
+	s.appHandler.ConfigureDMARCReports(s.dmarcReports)
 	return nil
 }
 

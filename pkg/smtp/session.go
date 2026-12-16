@@ -118,6 +118,8 @@ type Session struct {
 	arcResult *dkim.ARCResult
 	// spamtraps are the transaction's recipients that are spamtraps.
 	spamtraps map[string]struct{}
+	// reportRecipients are the transaction's DMARC report addresses.
+	reportRecipients map[string]struct{}
 	// spamResult is the transaction's spam score, nil when unscored.
 	spamResult *spam.Result
 	// attachments is the transaction's attachment inspection.
@@ -691,6 +693,7 @@ func (s *Session) resetTransaction() {
 	s.spoofResult = nil
 	s.arcResult = nil
 	s.spamtraps = nil
+	s.reportRecipients = nil
 	s.spamResult = nil
 	s.attachments = attachment.Report{}
 	s.spamSample = nil

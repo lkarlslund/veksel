@@ -44,6 +44,7 @@ const (
 	NSMTASTSPolicies        = "mta_sts_policies"
 	NSTLSRPT                = "tls_reporting"
 	NSDMARCAggregates       = "dmarc_aggregates"
+	NSDMARCReports          = "dmarc_received"
 	NSOAuth2Clients         = "oauth2_clients"
 	NSOAuth2Tokens          = "oauth2_tokens"
 	NSPasswordResets        = "password_resets"
@@ -83,7 +84,7 @@ func Namespaces() []string {
 		NSOAuth2Clients, NSOAuth2Tokens,
 		NSPasswordResets, NSWebhookDeliveries, NSWebhookOutbox, NSSessions, NSSecondFactors,
 		NSRoles, NSGroups, NSPolicyBindings, NSPolicyIndexes, NSMailPolicies, NSGreylisting,
-		NSAuthorizationMetadata, NSSettings, NSMTASTSPolicies, NSTLSRPT, NSDMARCAggregates,
+		NSAuthorizationMetadata, NSSettings, NSMTASTSPolicies, NSTLSRPT, NSDMARCAggregates, NSDMARCReports,
 		NSShareLinks, NSAutomationRules, NSAutomationRuns, NSAutomationEvidence, NSIMIPState, NSBackupSchedule, NSDNSZones, NSDNSHostedZones, NSBans,
 		NSSenderRoutes, NSAddressRewrites, NSJournalRules, NSBCCRules, NSPGPKeys, NSCalendarFeeds, NSSchema,
 	}

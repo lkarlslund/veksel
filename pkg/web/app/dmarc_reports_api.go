@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -122,4 +124,105 @@ func (h *Handler) apiAdminRetryDMARCReports(w http.ResponseWriter, r *http.Reque
 		states[job.Status]++
 	}
 	jsonResponse(w, http.StatusOK, map[string]any{"jobs": len(jobs), "states": states})
+}
+
+// DMARCReportStore is the received aggregate report store administrators read.
+type DMARCReportStore interface {
+	Since(context.Context, time.Time) ([]dmarc.StoredReport, error)
+	Get(context.Context, string) (dmarc.StoredReport, error)
+}
+
+// ConfigureDMARCReports installs the received report store.
+func (h *Handler) ConfigureDMARCReports(reports DMARCReportStore) { h.dmarcReports = reports }
+
+// adminReceivedDMARCReport lists one received report without its records.
+type adminReceivedDMARCReport struct {
+	ID         string    `json:"id"`
+	OrgName    string    `json:"org_name"`
+	Email      string    `json:"email,omitempty"`
+	ReportID   string    `json:"report_id"`
+	Domain     string    `json:"domain"`
+	Policy     string    `json:"policy,omitempty"`
+	Begin      time.Time `json:"begin"`
+	End        time.Time `json:"end"`
+	ReceivedAt time.Time `json:"received_at"`
+	Recipient  string    `json:"recipient,omitempty"`
+	Messages   int64     `json:"messages"`
+	Failed     int64     `json:"failed"`
+	Sources    int       `json:"sources"`
+}
+
+const maxListedReceivedReports = 500
+
+// apiAdminReceivedDMARCReports summarizes the aggregate reports received
+// about the hosted domains over the last days (default 30), optionally for
+// one domain.
+func (h *Handler) apiAdminReceivedDMARCReports(w http.ResponseWriter, r *http.Request) {
+	if !h.requireReceivedDMARCAdmin(w, r) {
+		return
+	}
+	days := 30
+	if value := r.URL.Query().Get("days"); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed < 1 || parsed > 3650 {
+			jsonError(w, http.StatusBadRequest, "days must be between 1 and 3650")
+			return
+		}
+		days = parsed
+	}
+	domain := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("domain")))
+	stored, err := h.dmarcReports.Since(r.Context(), time.Now().UTC().AddDate(0, 0, -days))
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	domains := []string{}
+	selected := stored[:0]
+	for _, report := range stored {
+		if !slices.Contains(domains, report.Policy.Domain) {
+			domains = append(domains, report.Policy.Domain)
+		}
+		if domain == "" || report.Policy.Domain == domain {
+			selected = append(selected, report)
+		}
+	}
+	sort.Strings(domains)
+	listed := make([]adminReceivedDMARCReport, 0, min(len(selected), maxListedReceivedReports))
+	for _, report := range selected[:min(len(selected), maxListedReceivedReports)] {
+		messages, failed := report.Messages()
+		listed = append(listed, adminReceivedDMARCReport{ID: report.ID, OrgName: report.OrgName, Email: report.Email, ReportID: report.ReportID,
+			Domain: report.Policy.Domain, Policy: report.Policy.P, Begin: report.Begin, End: report.End, ReceivedAt: report.ReceivedAt,
+			Recipient: report.Recipient, Messages: messages, Failed: failed, Sources: len(report.Records)})
+	}
+	addresses := []string{}
+	if cfg := h.effectiveConfig(); cfg != nil {
+		addresses = append(addresses, cfg.DmarcReportAddresses...)
+	}
+	jsonResponse(w, http.StatusOK, map[string]any{"days": days, "domain": domain, "domains": domains, "summary": dmarc.Summarize(selected),
+		"reports": listed, "total_reports": len(selected), "addresses": addresses})
+}
+
+// apiAdminReceivedDMARCReport returns one received report with its records.
+func (h *Handler) apiAdminReceivedDMARCReport(w http.ResponseWriter, r *http.Request) {
+	if !h.requireReceivedDMARCAdmin(w, r) {
+		return
+	}
+	report, err := h.dmarcReports.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	jsonResponse(w, http.StatusOK, report)
+}
+
+func (h *Handler) requireReceivedDMARCAdmin(w http.ResponseWriter, r *http.Request) bool {
+	if !h.isAdmin(r.Context(), currentActor(r).ID) {
+		jsonError(w, http.StatusForbidden, "forbidden")
+		return false
+	}
+	if h.dmarcReports == nil {
+		jsonError(w, http.StatusServiceUnavailable, "received DMARC reports are unavailable")
+		return false
+	}
+	return true
 }

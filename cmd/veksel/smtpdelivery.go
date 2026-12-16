@@ -28,6 +28,8 @@ func (s *server) smtpDelivery() *smtp.Delivery {
 		ExpandRecipient:        s.expandRecipient,
 		IsSpamtrap:             s.isSpamtrap,
 		RecordSpamtrap:         s.recordSpamtrap,
+		IsReportAddress:        s.isDMARCReportAddress,
+		RecordReport:           s.recordDMARCReport,
 		ResolveSender:          s.resolveLocalAddress,
 		RewriteForwardSender:   s.rewriteForwardSender,
 		ReverseSRS:             s.reverseSRS,

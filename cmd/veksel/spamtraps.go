@@ -54,7 +54,7 @@ func (s *server) loadSpamtraps() {
 // checkSpamtraps verifies that traps never shadow real mail: an exact trap
 // must be on a hosted domain, and neither it nor a trap local part on any
 // hosted domain may resolve to a mailbox, alias, or catch-all.
-func (s *server) checkSpamtraps(traps config.Spamtraps) error {
+func (s *server) checkSpamtraps(traps config.HostedAddresses) error {
 	candidates := slices.Clone(traps.Addresses)
 	if len(traps.LocalParts) > 0 {
 		domains, err := s.ts.DomainStore().List(s.ctx)

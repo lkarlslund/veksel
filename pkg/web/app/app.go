@@ -168,6 +168,7 @@ type Handler struct {
 		ProcessDay(context.Context, string) ([]dmarc.AggregateReportJob, error)
 	}
 	dmarcAggregateRunning bool
+	dmarcReports          DMARCReportStore
 	easDevices            EASDeviceInventory
 	mobileConfig          *mobileConfigSource
 	clientManifest        clientManifest

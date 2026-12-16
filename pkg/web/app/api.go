@@ -263,6 +263,8 @@ func (h *Handler) registerAPI(api apiRouter) {
 	api.handle("GET /api/v1/admin/security/scanners", h.apiAdminContentScanners)
 	api.handle("GET /api/v1/admin/security/dmarc-reports", h.apiAdminDMARCReports)
 	api.handle("POST /api/v1/admin/security/dmarc-reports/{day}/retry", h.apiAdminRetryDMARCReports)
+	api.handle("GET /api/v1/admin/security/dmarc-received", h.apiAdminReceivedDMARCReports)
+	api.handle("GET /api/v1/admin/security/dmarc-received/{id}", h.apiAdminReceivedDMARCReport)
 	api.handle("POST /api/v1/admin/security/scanners/test", h.apiAdminTestContentScanners)
 	api.handle("GET /api/v1/admin/security/antispam", h.apiAdminSpamFiltering)
 	api.handle("DELETE /api/v1/admin/security/antispam/classifier", h.apiAdminResetSharedSpamClassifier)

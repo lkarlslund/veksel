@@ -1899,6 +1899,8 @@ Settings not covered by a focused table above, with their defaults. Together wit
 | `dmarc_aggregate_organization` | `Veksel` | Organization name in aggregate reports |
 | `dmarc_aggregate_email` | empty | Contact address in aggregate reports; empty derives postmaster |
 | `dmarc_aggregate_retention_days` | `30` | Days collected report data is retained |
+| `dmarc_report_addresses` | `[]` | Addresses that receive the aggregate reports other receivers send about the hosted domains (your `rua=` address): `dmarc@example.com`, or a local part such as `dmarc` for every hosted domain. Mail to them is read and shown under Mail security, never delivered, even where an alias or mailbox has the same address |
+| `dmarc_report_retention_days` | `180` | Days received aggregate reports are kept |
 
 ### IMAP, POP3 and ManageSieve listeners
 

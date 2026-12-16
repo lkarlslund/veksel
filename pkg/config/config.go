@@ -379,6 +379,14 @@ type Config struct {
 	DmarcAggregateEmail         string `toml:"dmarc_aggregate_email"`
 	DmarcAggregateRetentionDays int    `toml:"dmarc_aggregate_retention_days"`
 
+	// DmarcReportAddresses receive the aggregate reports other receivers send
+	// about the hosted domains (the rua= address): exact addresses or local
+	// parts that apply on every hosted domain. Mail to them is read and kept
+	// as reports, never delivered to a mailbox, even where an alias or
+	// mailbox has the same address.
+	DmarcReportAddresses     []string `toml:"dmarc_report_addresses"`
+	DmarcReportRetentionDays int      `toml:"dmarc_report_retention_days"`
+
 	// Local-domain identity policy for unauthenticated inbound SMTP.
 	LocalDomainSpoofPolicy string `toml:"local_domain_spoof_policy"`
 
@@ -779,6 +787,8 @@ func DefaultAt(dataDir string) *Config {
 		DmarcAggregateEnabled:       true,
 		DmarcAggregateOrganization:  "Veksel",
 		DmarcAggregateRetentionDays: 30,
+		DmarcReportAddresses:        []string{},
+		DmarcReportRetentionDays:    180,
 
 		// Reject unauthenticated local identities unless SPF/DMARC authenticate
 		// the corresponding envelope/header domain.

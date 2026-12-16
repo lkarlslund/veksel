@@ -71,7 +71,7 @@ func (s *Session) scoreSpam(headers map[string]string, body []byte, peerMessageI
 	}
 	s.spamResult = &result
 	greylisting := result.Greylist() && s.cfg.Greylist != nil && greylistActive(s.cfg.Greylist) && greylistScoreTriggered(s.cfg.Greylist)
-	if result.Action != spam.ActionReject && !greylisting || s.onlySpamtraps() || s.senderAllowlisted(headers) {
+	if result.Action != spam.ActionReject && !greylisting || s.onlyUndeliveredRecipients() || s.senderAllowlisted(headers) {
 		return false
 	}
 	if result.Action == spam.ActionReject {
@@ -118,7 +118,7 @@ func (s *Session) attachmentPolicy() *attachment.Policy {
 // runContentScan; submissions have no quarantine and are rejected.
 func (s *Session) enforceAttachmentPolicy(headers map[string]string, body []byte) bool {
 	policy := s.attachmentPolicy()
-	if !policy.Applies(s.authenticated) {
+	if !policy.Applies(s.authenticated) || s.onlyUndeliveredRecipients() {
 		return false
 	}
 	s.attachments = policy.Analyze(s.composeMessage(headers, body))

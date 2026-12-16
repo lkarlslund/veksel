@@ -46,7 +46,10 @@ type deliveryRuntime struct {
 	srs                *srs.Codec  // nil until the installation secrets load
 	batv               *batv.Codec // nil until the installation secrets load
 	backscatter        atomic.Pointer[batv.Policy]
-	spamtraps          atomic.Pointer[config.Spamtraps] // nil until applied
+	spamtraps          atomic.Pointer[config.HostedAddresses] // nil until applied
+	// dmarcReportAddresses receive DMARC aggregate reports; nil until applied.
+	dmarcReportAddresses     atomic.Pointer[config.HostedAddresses]
+	dmarcReportRetentionDays atomic.Int64
 }
 
 // outboundRoutes is one immutable snapshot of the global relay and the
@@ -319,6 +322,7 @@ func (s *server) deliverySettings() []struct {
 		}},
 		{[]string{"batv_enabled", "batv_grace_period_hours"}, s.applyBATV},
 		{spamtrapKeys, s.applySpamtraps},
+		{dmarcReportKeys, s.applyDMARCReports},
 		{[]string{"smtp_max_message_size"}, func(cfg *config.Config) error {
 			// Running SMTP servers adopt the new limit through the same
 			// reconfigure path as every other SMTP session setting.

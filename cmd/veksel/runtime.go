@@ -147,6 +147,7 @@ type server struct {
 	dane               daneRuntime
 	tlsReporter        *tlsrpt.Recorder
 	dmarcAggregates    *dmarc.AggregateRecorder
+	dmarcReports       *dmarc.ReceivedReports
 	dmarcAggregateSink smtp.DMARCAggregateRecorder
 	quarantineStore    *virus.QuarantineStore
 	quarantineActions  *virus.QuarantineActionService

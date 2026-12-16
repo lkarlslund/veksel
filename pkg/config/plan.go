@@ -79,6 +79,7 @@ var configurationDependencies = []dependencyDefinition{
 	{id: "antispam-bayes", label: "Statistical spam classifier", keys: []string{"antispam_bayes_enabled", "antispam_bayes_min_learns", "antispam_bayes_autolearn", "antispam_bayes_global"}},
 	{id: "antispam-fuzzy", label: "Fuzzy and bulk body detection", keys: []string{"antispam_fuzzy", "antispam_fuzzy_threshold", "antispam_bulk_threshold"}},
 	{id: "antispam-spamtraps", label: "Spamtraps", keys: []string{"antispam_spamtraps"}},
+	{id: "dmarc-report-addresses", label: "DMARC report addresses", keys: []string{"dmarc_report_addresses", "dmarc_report_retention_days"}},
 	{id: "arc", label: "ARC verification and sealing", keys: []string{"arc_verify", "arc_seal_forwards", "arc_trusted_sealers"}},
 	{id: "antispam-reputation", label: "Sender reputation and auto-allowlist", keys: []string{"antispam_auto_allowlist", "antispam_reputation", "antispam_reputation_min_samples"}},
 	{id: "content-scanning", label: "Content scanner engines", keys: []string{"virus_scan_enabled", "builtin_scanner_enabled", "builtin_scanner_timeout_seconds", "builtin_scanner_max_bytes", "builtin_scanner_failure_policy", "clamd_enabled", "clamd_socket", "clamd_timeout_seconds", "clamd_max_bytes", "clamd_failure_policy", "rspamd_enabled", "rspamd_endpoint", "rspamd_password", "rspamd_timeout_seconds", "rspamd_max_bytes", "rspamd_failure_policy"}},

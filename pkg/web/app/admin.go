@@ -20,7 +20,7 @@ import (
 
 var adminSections = map[string]struct{}{
 	"overview": {}, "health": {}, "domains": {}, "recipients": {}, "resources": {}, "accounts": {}, "protocols": {}, "certificates": {}, "routing": {},
-	"outbound-tls": {}, "policies": {}, "security": {}, "bans": {}, "directory": {}, "quarantine": {}, "notifications": {}, "logs": {}, "operations": {}, "settings": {}, "compliance": {},
+	"outbound-tls": {}, "policies": {}, "security": {}, "bans": {}, "dmarc": {}, "directory": {}, "quarantine": {}, "notifications": {}, "logs": {}, "operations": {}, "settings": {}, "compliance": {},
 }
 
 func validAdminSection(section string) bool { _, ok := adminSections[section]; return ok }
@@ -226,6 +226,8 @@ func (h *Handler) adminSettingSchema() []model.Setting {
 		{Key: "dmarc_aggregate_organization", Label: "DMARC report organization", Category: "security", Type: "string", Description: "Organization shown in aggregate report metadata", DefaultJSON: str(c.DmarcAggregateOrganization)},
 		{Key: "dmarc_aggregate_email", Label: "DMARC report contact", Category: "security", Type: "string", Description: "Report contact address; empty uses postmaster at the submitter domain", DefaultJSON: str(c.DmarcAggregateEmail), Placeholder: "postmaster@example.com"},
 		{Key: "dmarc_aggregate_retention_days", Label: "DMARC report retention", Category: "security", Type: "int", Description: "Days to retain observations and delivery evidence", DefaultJSON: integer(c.DmarcAggregateRetentionDays), Min: 7, Max: 3650, Advanced: true},
+		{Key: "dmarc_report_addresses", Label: "DMARC report addresses", Category: "security", Type: "list", Description: "Addresses in your domains' rua= tag, as a full address or a local part for every hosted domain. Reports sent to them are read and shown under Mail security instead of being delivered, even where an alias or mailbox has the same address", DefaultJSON: integer(c.DmarcReportAddresses), Placeholder: "dmarc"},
+		{Key: "dmarc_report_retention_days", Label: "Received DMARC report retention", Category: "security", Type: "int", Description: "Days to keep the aggregate reports received about the hosted domains", DefaultJSON: integer(c.DmarcReportRetentionDays), Min: 7, Max: 3650, Advanced: true},
 		{Key: "local_domain_spoof_policy", Label: "Local identity protection", Category: "security", Type: "enum", Description: "Handling of unauthenticated local envelope or From identities without SPF/DMARC pass", DefaultJSON: str(c.LocalDomainSpoofPolicy), EnumOptions: []string{"off", "warn", "reject"}},
 		{Key: "virus_scan_enabled", Label: "Content scanning", Category: "security", Type: "bool", Description: "Run enabled content engines for accepted messages", DefaultJSON: boolean(c.VirusScanEnabled)},
 		{Key: "builtin_scanner_enabled", Label: "Built-in baseline", Category: "security", Type: "bool", Description: "Run the local baseline malware signatures", DefaultJSON: boolean(c.BuiltinScannerEnabled)},

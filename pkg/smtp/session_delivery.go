@@ -151,11 +151,12 @@ func (s *Session) acceptMessage(msgData []byte) {
 	s.postCommitActions = nil
 	s.deliveryCorrelationID = transactionID
 	spamtrapAction, spamtrapHit := s.spamtrapAction(headers, body)
+	reportAction, reportMail := s.reportAction(headers, body)
 	deliveryErrors := 0
 	deliveredTargets := make(map[string]struct{})
 	for _, addr := range s.recipients {
-		// Spamtrap copies are dropped silently: no delivery, no DSN.
-		if s.spamtrapRecipient(addr) {
+		// Spamtrap and DMARC report copies are never delivered and get no DSN.
+		if s.spamtrapRecipient(addr) || s.reportRecipient(addr) {
 			continue
 		}
 		targets := s.recipientExpansions[addr]
@@ -241,6 +242,9 @@ func (s *Session) acceptMessage(msgData []byte) {
 	actions := append([]func(){}, s.postCommitActions...)
 	if spamtrapHit {
 		actions = append(actions, spamtrapAction)
+	}
+	if reportMail && deliveryErrors == 0 {
+		actions = append(actions, reportAction)
 	}
 	if deliveryErrors == 0 && s.authenticated && s.authUserID != "" && s.cfg.Delivery != nil && s.cfg.Delivery.RecordRecentRecipients != nil {
 		userID := s.authUserID

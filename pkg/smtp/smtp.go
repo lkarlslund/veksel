@@ -262,6 +262,12 @@ type Delivery struct {
 	// RecordSpamtrap learns from an accepted transaction that addressed
 	// spamtraps; it runs after the transaction is committed.
 	RecordSpamtrap func(ctx context.Context, hit SpamtrapHit)
+	// IsReportAddress reports whether addr receives DMARC aggregate reports.
+	// Mail to one is accepted at RCPT whatever the directory holds for the
+	// address and is never delivered: RecordReport reads it after the
+	// transaction commits.
+	IsReportAddress func(ctx context.Context, addr string) (bool, error)
+	RecordReport    func(ctx context.Context, mail ReportMail)
 
 	// AppendMessage stores the message in the target folder.
 	AppendMessage func(ctx context.Context, folderID string, data []byte, headers map[string]string) (itemID string, err error)

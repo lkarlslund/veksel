@@ -83,6 +83,7 @@ func (s *Session) cmdMail(cmd string, arg string) {
 	s.srsReturns = make(map[string]string)
 	s.routedRecipients = nil
 	s.spamtraps = nil
+	s.reportRecipients = nil
 	s.dsnReturn = returnMode
 	s.dsnEnvelopeID = envelopeID
 	s.requireTLS = requireTLS
@@ -201,9 +202,19 @@ func (s *Session) cmdRCPT(arg string) {
 			return
 		}
 	}
+	// A DMARC report address is read, not delivered, so neither aliases nor
+	// mailboxes at the same address apply, and reporters are not greylisted.
+	report := false
+	if !trap && srsReturn == "" {
+		if report, err = s.isReportAddress(addr); err != nil {
+			s.send(451, "4.3.0 Recipient validation is temporarily unavailable")
+			return
+		}
+	}
+	undelivered := trap || report
 
 	targets := []string{addr}
-	if !trap && srsReturn == "" && s.cfg.Delivery != nil && s.cfg.Delivery.ExpandRecipient != nil {
+	if !undelivered && srsReturn == "" && s.cfg.Delivery != nil && s.cfg.Delivery.ExpandRecipient != nil {
 		expandedTargets, expanded, err := s.cfg.Delivery.ExpandRecipient(context.Background(), addr)
 		if err != nil {
 			s.send(451, "4.3.0 Recipient alias is temporarily unavailable")
@@ -237,7 +248,7 @@ func (s *Session) cmdRCPT(arg string) {
 
 	// Resolve the recipient before greylisting so an invalid address cannot
 	// consume durable triplet capacity or be used for account enumeration.
-	if !trap && srsReturn == "" && s.cfg.Delivery != nil && s.cfg.Delivery.ResolveRecipient != nil {
+	if !undelivered && srsReturn == "" && s.cfg.Delivery != nil && s.cfg.Delivery.ResolveRecipient != nil {
 		for _, target := range targets {
 			_, _, err := s.cfg.Delivery.ResolveRecipient(s.ctx, target)
 			if err == nil || errors.Is(err, ErrRecipientDiscarded) {
@@ -268,7 +279,7 @@ func (s *Session) cmdRCPT(arg string) {
 			}
 		}
 	}
-	if !trap && s.cfg.Greylist != nil && !s.authenticated && greylistActive(s.cfg.Greylist) && !greylistScoreTriggered(s.cfg.Greylist) {
+	if !undelivered && s.cfg.Greylist != nil && !s.authenticated && greylistActive(s.cfg.Greylist) && !greylistScoreTriggered(s.cfg.Greylist) {
 		decision, err := s.cfg.Greylist.Check(context.Background(), s.greylistTriplet(extractRemoteIP(s.conn), addr))
 		if err != nil {
 			s.send(451, "4.3.0 Temporary greylisting service failure")
@@ -287,6 +298,12 @@ func (s *Session) cmdRCPT(arg string) {
 			s.spamtraps = make(map[string]struct{})
 		}
 		s.spamtraps[addr] = struct{}{}
+	}
+	if report {
+		if s.reportRecipients == nil {
+			s.reportRecipients = make(map[string]struct{})
+		}
+		s.reportRecipients[addr] = struct{}{}
 	}
 	if srsReturn != "" {
 		if s.srsReturns == nil {
