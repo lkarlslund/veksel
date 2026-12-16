@@ -618,3 +618,18 @@ completed:
 		t.Fatalf("reopened integrity report: %v", err)
 	}
 }
+
+func TestIntegrityIssueSummaryCountsKindsAndQuotesTheFirst(t *testing.T) {
+	report := IntegrityReport{Issues: []IntegrityIssue{
+		{Code: "item_index_missing", ResourceID: "itm_1", Message: "index entry missing"},
+		{Code: "folder_usage_mismatch", ResourceID: "fld_1", Message: "usage differs"},
+		{Code: "item_index_missing", ResourceID: "itm_2", Message: "index entry missing"},
+	}}
+	want := "folder_usage_mismatch ×1, item_index_missing ×2; first: item_index_missing itm_1: index entry missing"
+	if got := report.IssueSummary(); got != want {
+		t.Fatalf("IssueSummary() = %q, want %q", got, want)
+	}
+	if got := (IntegrityReport{}).IssueSummary(); got != "no issues" {
+		t.Fatalf("empty IssueSummary() = %q", got)
+	}
+}

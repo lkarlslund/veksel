@@ -46,6 +46,29 @@ type IntegrityReport struct {
 	CompletedAt         time.Time        `json:"completed_at"`
 }
 
+// IssueSummary names how many issues of each kind the report found and the
+// first issue in full, so an error built from it says what is wrong.
+func (r IntegrityReport) IssueSummary() string {
+	if len(r.Issues) == 0 {
+		return "no issues"
+	}
+	counts := map[string]int{}
+	var codes []string
+	for _, issue := range r.Issues {
+		if counts[issue.Code] == 0 {
+			codes = append(codes, issue.Code)
+		}
+		counts[issue.Code]++
+	}
+	slices.Sort(codes)
+	parts := make([]string, 0, len(codes))
+	for _, code := range codes {
+		parts = append(parts, fmt.Sprintf("%s ×%d", code, counts[code]))
+	}
+	first := r.Issues[0]
+	return fmt.Sprintf("%s; first: %s %s: %s", strings.Join(parts, ", "), first.Code, first.ResourceID, first.Message)
+}
+
 // IntegrityProgress is a durable, payload-free snapshot suitable for
 // lifecycle APIs while a verification or repair is running.
 type IntegrityProgress struct {

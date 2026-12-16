@@ -16,6 +16,7 @@ import (
 	"github.com/lkarlslund/veksel/pkg/mailindex"
 	"github.com/lkarlslund/veksel/pkg/model"
 	"github.com/lkarlslund/veksel/pkg/service"
+	"github.com/lkarlslund/veksel/pkg/spam"
 	"github.com/lkarlslund/veksel/pkg/store"
 )
 
@@ -222,7 +223,15 @@ func (t *mailTriage) apply(itemID, action string) (model.Item, error) {
 	if err != nil {
 		return model.Item{}, err
 	}
-	specialUse := map[string]string{"archive": model.SpecialUseArchive, "junk": model.SpecialUseJunk, "block_sender": model.SpecialUseJunk, "not_junk": model.SpecialUseInbox}[action]
+	specialUse := map[string]string{"archive": model.SpecialUseArchive, "junk": model.SpecialUseJunk, "report_spam": model.SpecialUseJunk, "block_sender": model.SpecialUseJunk, "not_junk": model.SpecialUseInbox}[action]
+	// Junk and blocking a sender say "I don't want this", not "this is
+	// spam": they teach only this user's classifier. Reporting spam, and
+	// rescuing mail from Junk, teach the filters every user shares.
+	personal := action == "junk" || action == "block_sender"
+	ctx := t.r.Context()
+	if personal {
+		ctx = spam.WithPersonalJudgement(ctx)
+	}
 	if action == "block_sender" {
 		if sender := senderListEntry(messageSender(item)); sender != "" {
 			if err := t.h.users.AddSpamListEntry(t.r.Context(), subject.ID, model.SpamListBlock, sender, time.Time{}); err != nil {
@@ -237,14 +246,14 @@ func (t *mailTriage) apply(itemID, action string) (model.Item, error) {
 	}
 	result := item
 	if destination.ID != item.FolderID {
-		if result, err = t.h.workspace.MoveItem(t.r.Context(), actor, subject, mode, itemID, destination.ID); err != nil {
+		if result, err = t.h.workspace.MoveItem(ctx, actor, subject, mode, itemID, destination.ID); err != nil {
 			return model.Item{}, err
 		}
 	}
 	// Train only after the move is authorized, so a reader of a shared
 	// folder cannot feed the classifier with someone else's mail.
-	if action != "archive" {
-		t.learn(item, action == "junk" || action == "block_sender")
+	if action == "report_spam" || action == "not_junk" {
+		t.learn(item, action == "report_spam")
 	}
 	return result, nil
 }

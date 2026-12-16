@@ -109,7 +109,7 @@ func ImportAccount(ctx context.Context, root string, source io.Reader, engine st
 		return Entry{}, err
 	}
 	if !report.Healthy {
-		return Entry{}, fmt.Errorf("restored account %s failed integrity verification", manifest.Login)
+		return Entry{}, fmt.Errorf("restored account %s failed integrity verification: %s", manifest.Login, report.IssueSummary())
 	}
 	if err := target.Close(); err != nil {
 		return Entry{}, err

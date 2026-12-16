@@ -190,13 +190,23 @@ func TestWorkspaceItemActionsArchiveJunkAndBlockSender(t *testing.T) {
 		t.Fatal("re-archiving must leave the message in Archive")
 	}
 
+	// Junk is a personal "I don't want this": it moves without teaching
+	// the shared content trainer. Report spam teaches it.
 	result := act("junk", spam.ID)
-	if folderOf(spam.ID) != special[model.SpecialUseJunk] || trainer.calls != 1 || !trainer.spam || result["trained"] != float64(1) {
+	if folderOf(spam.ID) != special[model.SpecialUseJunk] || trainer.calls != 0 || result["trained"] != nil {
 		t.Fatalf("junk: folder=%s trainer=%+v result=%v", folderOf(spam.ID), trainer, result)
 	}
 	act("not_junk", spam.ID)
-	if folderOf(spam.ID) != inbox || trainer.calls != 2 || trainer.spam {
+	if folderOf(spam.ID) != inbox || trainer.calls != 1 || trainer.spam {
 		t.Fatalf("not junk: folder=%s trainer=%+v", folderOf(spam.ID), trainer)
+	}
+	result = act("report_spam", spam.ID)
+	if folderOf(spam.ID) != special[model.SpecialUseJunk] || trainer.calls != 2 || !trainer.spam || result["trained"] != float64(1) {
+		t.Fatalf("report spam: folder=%s trainer=%+v result=%v", folderOf(spam.ID), trainer, result)
+	}
+	act("not_junk", spam.ID)
+	if folderOf(spam.ID) != inbox || trainer.calls != 3 || trainer.spam {
+		t.Fatalf("not junk after report: folder=%s trainer=%+v", folderOf(spam.ID), trainer)
 	}
 	result = act("block_sender", spam.ID)
 	blocked, err := ts.UserStore().ReadSpamListEntries(t.Context(), "alice", model.SpamListBlock)

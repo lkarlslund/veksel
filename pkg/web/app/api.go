@@ -1342,7 +1342,7 @@ func (h *Handler) apiWorkspaceItemActions(w http.ResponseWriter, r *http.Request
 		var item model.Item
 		var err error
 		switch request.Action {
-		case "archive", "junk", "not_junk", "block_sender":
+		case "archive", "junk", "report_spam", "not_junk", "block_sender":
 			item, err = triage.apply(itemID, request.Action)
 		case "pin", "unpin", "snooze", "unsnooze", "follow_up", "complete", "dismiss_reminder":
 			item, err = h.applyMailStateAction(r, itemID, request)

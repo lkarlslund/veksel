@@ -143,7 +143,7 @@ func (m *Manager) Restore(ctx context.Context, login string, source io.Reader, e
 	report, err = CheckGeneration(ctx, restored, target, false)
 	if err != nil || !report.Healthy {
 		if err == nil {
-			err = errors.New("restored account failed integrity verification")
+			err = fmt.Errorf("restored account failed integrity verification: %s", report.IssueSummary())
 		}
 		restoreErr = err
 		return report, err

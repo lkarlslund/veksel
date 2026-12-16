@@ -62,10 +62,11 @@
     themeDark: 'M20 14.5A8 8 0 1 1 9.5 4 6.5 6.5 0 0 0 20 14.5z',
     openAs: 'M14 4h6v6M20 4l-8 8M18 14v6H4V6h6',
     bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0',
+    junk: 'M4 4h16v16H4zM9 9l6 6M15 9l-6 6',
   };
   const glyphs = {
     '⌫': 'trash', '✎': 'edit', '‹': 'left', '›': 'right', '↓': 'down', '↑': 'up', '×': 'close', '✕': 'close',
-    '✓': 'check', '⚠': 'warning', '◫': 'layout', '⌕': 'search', '↻': 'refresh', '↶': 'undo', '→': 'forward',
+    '✓': 'check', '⚠': 'warning', '⊠': 'junk', '◫': 'layout', '⌕': 'search', '↻': 'refresh', '↶': 'undo', '→': 'forward',
     '⧉': 'conversation', '⤢': 'expand', '⤡': 'collapse', '⚑': 'flag', '◷': 'clock', '○': 'unread', '▤': 'archive',
     '⎙': 'print', '⋯': 'more', '↩': 'reply', '↪': 'replyAll', '↕': 'sort', 'ⓘ': 'info', '▷': 'play', '▶': 'play',
     'Ⅱ': 'pause', '⇢': 'route', '＋': 'plus', '+': 'plus', '⊟': 'folders', '⊞': 'folders', '♢': 'bell', '↗': 'openAs', '•≡': 'bulletList', '1≡': 'numberList', '⇤': 'outdent', '⇥': 'indent', '☰': 'align', '🔗': 'link', '❝': 'quote', 'T̸': 'clearFormat', '🖼': 'image', '☺': 'emoji', '↷': 'redo', '⚙': 'settings',

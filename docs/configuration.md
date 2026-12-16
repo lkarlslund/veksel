@@ -1608,8 +1608,12 @@ classifier contributes only while built-in spam scoring is enabled.
 moving or copying it out of Junk to any folder except Trash trains it as ham,
 for the owner of the destination folder. The hook sits on the shared folder
 space, so IMAP `MOVE`, JMAP, EWS, EAS, MCP, and web app moves (including
-"Mark as junk" and "Not junk", which move to and from Junk) all train;
+"Report spam" and "Not junk", which move to and from Junk) all train;
 server-internal filing (SMTP delivery, Sieve, automation rules) never does.
+The web app's "Junk" and "Block sender" mean "I don't want this" rather
+than "this is spam": they move to Junk and train only the user's own model,
+not the shared model, fuzzy signatures or sender reputation, so one user's
+unwanted newsletter does not mark it as spam for everyone.
 IMAP `COPY` followed by expunge is a create in the target folder and does not
 train. Each trained
 message is recorded by a key derived from its Message-ID and body, so moving

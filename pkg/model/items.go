@@ -1063,14 +1063,26 @@ func (is *ItemStore) MoveWithTombstone(ctx context.Context, id, destinationFolde
 	if sourceFolder.Type != destinationFolder.Type {
 		return Item{}, Item{}, fmt.Errorf("cannot move an item between different folder types")
 	}
-	if destinationName == "" {
+	// Names are unique only within a folder: an item keeps its name unless
+	// another item in the destination has it. Then it takes its own ID,
+	// which no other item has, unless the caller asked for this name.
+	requested := destinationName != ""
+	if !requested {
 		destinationName = item.Name
 	}
 	if destinationFolder.ID == item.FolderID && destinationName == item.Name {
 		return item, item, nil
 	}
 	if existingID, resolveErr := is.resolveName(ctx, destinationFolder.ID, destinationName); resolveErr == nil && existingID != item.ID {
-		return Item{}, Item{}, fmt.Errorf("%w: destination item %q already exists", store.ErrExists, destinationName)
+		if requested || destinationName == item.ID {
+			return Item{}, Item{}, fmt.Errorf("%w: destination item %q already exists", store.ErrExists, destinationName)
+		}
+		destinationName = item.ID
+		if existingID, resolveErr := is.resolveName(ctx, destinationFolder.ID, destinationName); resolveErr == nil && existingID != item.ID {
+			return Item{}, Item{}, fmt.Errorf("%w: destination item %q already exists", store.ErrExists, destinationName)
+		} else if resolveErr != nil && resolveErr != store.ErrNotFound {
+			return Item{}, Item{}, resolveErr
+		}
 	} else if resolveErr != nil && resolveErr != store.ErrNotFound {
 		return Item{}, Item{}, resolveErr
 	}

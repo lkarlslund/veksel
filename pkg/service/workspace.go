@@ -595,9 +595,6 @@ func (s *Workspace) MoveItemNamedWithTombstone(ctx context.Context, actor, subje
 	if err := s.require(ctx, actor, subject, mode, authz.FolderItemsCreate, destinationFolderID); err != nil {
 		return model.Item{}, model.Item{}, err
 	}
-	if destinationName == "" {
-		destinationName = item.Name
-	}
 	return s.items.MoveWithTombstone(ctx, item.ID, destinationFolderID, destinationName)
 }
 

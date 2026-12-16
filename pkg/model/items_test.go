@@ -1363,3 +1363,44 @@ func TestGetNotFoundReturnsErrNotFound(t *testing.T) {
 		// May be wrapped or unwrapped depending on backend
 	}
 }
+
+// Item names are unique only within a folder, so a moved item can meet
+// another item with its name: it then takes its own ID instead of failing,
+// unless the caller asked for that name.
+func TestItemMoveRenamesOnANameTakenInTheDestination(t *testing.T) {
+	ts := newTestSetup(t)
+	if err := ts.UserStore().Create(t.Context(), "alice", "Alice", "password"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.FolderStore().CreateForUser(t.Context(), "alice"); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := ts.FolderStore().GetByPath(t.Context(), "alice", "Archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	moving, err := ts.ItemStore().AppendItem(t.Context(), InboxFolderID("alice"), Item{Data: []byte("moving")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resident, err := ts.ItemStore().AppendItem(t.Context(), archive.ID, Item{Data: []byte("resident")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resident, err = ts.ItemStore().Move(t.Context(), resident.ID, archive.ID, moving.Name); err != nil || resident.Name != moving.Name {
+		t.Fatalf("rename resident = %+v, %v", resident, err)
+	}
+	if _, err := ts.ItemStore().Move(t.Context(), moving.ID, archive.ID, moving.Name); !errors.Is(err, store.ErrExists) {
+		t.Fatalf("move to a requested taken name = %v, want ErrExists", err)
+	}
+	moved, err := ts.ItemStore().Move(t.Context(), moving.ID, archive.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Name != moving.ID || moved.FolderID != archive.ID {
+		t.Fatalf("moved = name %q folder %q, want name %q in Archive", moved.Name, moved.FolderID, moving.ID)
+	}
+	if kept, err := ts.ItemStore().Get(t.Context(), resident.ID); err != nil || kept.Name != moving.Name {
+		t.Fatalf("resident after move = %+v, %v", kept, err)
+	}
+}

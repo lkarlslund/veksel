@@ -132,6 +132,8 @@ type job struct {
 	sample spam.Sample
 	class  Class
 	source Source
+	// personal keeps the training out of the shared model.
+	personal bool
 }
 
 // Service is the classifier. Training runs on one background worker so
@@ -275,7 +277,7 @@ func (s *Service) learn(ctx context.Context, j job) error {
 	settings := s.Settings()
 	var previous record
 	var found, changed, prune bool
-	trained := record{Class: j.class, Source: j.source, Global: settings.Global && s.cfg.Global != nil && j.source == SourceUser, Day: today()}
+	trained := record{Class: j.class, Source: j.source, Global: settings.Global && s.cfg.Global != nil && j.source == SourceUser && !j.personal, Day: today()}
 	err := s.cfg.Accounts.WithIndex(ctx, j.userID, func(ctx context.Context, index store.Store) error {
 		account := tokenModel{store: index, namespace: Namespace}
 		if err := account.ensure(ctx); err != nil {
@@ -489,6 +491,7 @@ func (s *Service) ItemRemoved(context.Context, service.AccessContext, string) {}
 // ItemMoving implements rules.ItemMoveObserver: a user's move or copy into
 // Junk trains spam and one out of Junk to anything but Trash trains ham,
 // for the destination folder's owner, and reaches the configured Feedback.
+// A move made under spam.WithPersonalJudgement trains only the owner's model.
 // Server-internal flows never train.
 func (s *Service) ItemMoving(ctx context.Context, access service.AccessContext, itemID, destinationFolderID string, _ bool) func(context.Context, model.Item) {
 	enabled := s.Settings().Enabled
@@ -517,11 +520,12 @@ func (s *Service) ItemMoving(ctx context.Context, access service.AccessContext, 
 		return nil
 	}
 	owner, data, headers := destination.UserID, item.Data, item.Headers
+	personal := spam.PersonalJudgement(ctx)
 	return func(context.Context, model.Item) {
-		if enabled {
-			s.Train(owner, data, class)
+		if enabled && owner != "" {
+			s.enqueue(job{userID: owner, data: data, class: class, source: SourceUser, personal: personal})
 		}
-		if s.cfg.Feedback != nil {
+		if s.cfg.Feedback != nil && !personal {
 			s.cfg.Feedback.Moved(data, headers, class == ClassSpam)
 		}
 	}
