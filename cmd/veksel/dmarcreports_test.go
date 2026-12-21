@@ -9,6 +9,7 @@ import (
 	"github.com/lkarlslund/veksel/pkg/config"
 	"github.com/lkarlslund/veksel/pkg/dmarc"
 	"github.com/lkarlslund/veksel/pkg/messagetrace"
+	"github.com/lkarlslund/veksel/pkg/queue"
 	"github.com/lkarlslund/veksel/pkg/smtp"
 )
 
@@ -88,5 +89,30 @@ func TestDMARCReportMailIsStoredForHostedDomainsAndTraced(t *testing.T) {
 	reports, err := s.dmarcReports.Since(s.ctx, time.Time{})
 	if err != nil || len(reports) != 1 || reports[0].Policy.Domain != "mail.example.test" || reports[0].Recipient != "dmarc@example.test" || len(reports[0].Records) != 1 {
 		t.Fatalf("stored = %+v, err = %v", reports, err)
+	}
+}
+
+func TestQueuedMailToAReportAddressIsReadAsReports(t *testing.T) {
+	s := liveAddressingServer(t)
+	var err error
+	if s.messageTrace, err = messagetrace.New(s.ctx, s.ts.Store()); err != nil {
+		t.Fatal(err)
+	}
+	if s.dmarcReports, err = dmarc.NewReceivedReports(s.ctx, s.ts.Store()); err != nil {
+		t.Fatal(err)
+	}
+	patchAndApply(t, s, map[string]any{"dmarc_report_addresses": []string{"dmarc"}})
+	// The report this server sends about its own domain to that domain's
+	// rua= address is queued locally, not received over SMTP.
+	err = s.deliver(s.ctx, &queue.Message{ID: "q-1", EnvelopeSender: "dmarc@example.test", Recipient: "dmarc@example.test", Content: reportMessage("example.test")})
+	if err != nil {
+		t.Fatalf("deliver = %v", err)
+	}
+	reports, err := s.dmarcReports.Since(s.ctx, time.Time{})
+	if err != nil || len(reports) != 1 || reports[0].Policy.Domain != "example.test" {
+		t.Fatalf("stored = %+v, err = %v", reports, err)
+	}
+	if record, err := s.messageTrace.Get(s.ctx, "q-1-dmarc-report-1"); err != nil || record.Status != "delivered" {
+		t.Fatalf("trace = %+v, err = %v", record, err)
 	}
 }

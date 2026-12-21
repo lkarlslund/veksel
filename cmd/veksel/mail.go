@@ -368,6 +368,9 @@ func (s *server) sendReport(ctx context.Context, report reportMail) error {
 		prepared.Attributes = make(map[string]string)
 	}
 	prepared.Kind = report.kind
+	// Nobody reads a report's sender mailbox: a failed report stays in the
+	// queue and the message trace instead of bouncing back to it.
+	prepared.Attributes["dsn_notify"] = "never"
 	for name, value := range report.attributes {
 		prepared.Attributes[name] = value
 	}
@@ -667,6 +670,16 @@ func (s *server) deliver(ctx context.Context, msg *queue.Message) error {
 		data := msg.RawMessage()
 		_, err := s.appendDelivered(ctx, msg.ID, msg.TargetOwnerID, targetFolderID, msg.Recipient, data, msg.Headers)
 		return accountMaintenance(err)
+	}
+	// Mail to a DMARC report address is read as reports, as it is over SMTP;
+	// this includes the reports this server sends about its own domains.
+	if report, err := s.isDMARCReportAddress(ctx, msg.Recipient); err != nil {
+		return &queue.DeliveryError{Class: queue.DeliveryTemporary, EnhancedCode: "4.3.0", Response: "routing policy unavailable", Err: err}
+	} else if report && s.dmarcReports != nil {
+		queue.RecordDeliveryRoute(ctx, "dmarc-report-address")
+		s.recordDMARCReport(ctx, smtp.ReportMail{CorrelationID: msg.ID, RemoteIP: "local", EnvelopeSender: msg.EnvelopeSender,
+			Recipients: []string{msg.Recipient}, Message: msg.RawMessage()})
+		return nil
 	}
 	queue.RecordDeliveryRoute(ctx, "routing-policy")
 	// Locally generated mail (bounces, reports, forwards) addressed to a
