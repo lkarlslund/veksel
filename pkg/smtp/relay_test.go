@@ -349,12 +349,12 @@ func TestRelayTLSReportDeliverySuppressesPolicyAndRecursiveReporting(t *testing.
 
 // mockSMTPServer is a minimal SMTP server for testing relay delivery.
 type mockSMTPServer struct {
-	ln            net.Listener
-	responses     map[string]string // command prefix -> response
+	ln        net.Listener
+	responses map[string]string // command prefix -> response
 	// preGreet sends the greeting in two lines with a pause between them and
 	// rejects a client that speaks before the last, like Postfix postscreen.
-	preGreet bool
-	startTLS      bool              // whether to support STARTTLS
+	preGreet      bool
+	startTLS      bool // whether to support STARTTLS
 	tlsCert       tls.Certificate
 	authUser      string
 	rejectRCPT    bool // whether to reject RCPT TO
