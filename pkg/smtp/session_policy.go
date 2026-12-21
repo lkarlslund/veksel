@@ -75,7 +75,7 @@ func (s *Session) scoreSpam(headers map[string]string, body []byte, peerMessageI
 		return false
 	}
 	if result.Action == spam.ActionReject {
-		logger.Info("smtp: message rejected as spam", "session", s.id, "score", result.Score, "symbols", spamSymbolNames(result))
+		logger.Info("smtp: message rejected as spam", "session", s.id, "remote", message.RemoteIP, "sender", s.envelopeSender, "score", result.Score, "symbols", spamSymbolNames(result))
 		s.send(550, "5.7.1 Message rejected as spam")
 		s.resetTransaction()
 		return true
@@ -97,7 +97,8 @@ func (s *Session) scoreSpam(headers map[string]string, body []byte, peerMessageI
 	if retry == 0 {
 		return false
 	}
-	logger.Info("smtp: message greylisted by spam score", "session", s.id, "score", result.Score)
+	logger.Info("smtp: message greylisted by spam score", "session", s.id, "remote", message.RemoteIP, "sender", s.envelopeSender,
+		"recipients", len(s.recipients), "retry_after", retry.Round(time.Second), "score", result.Score, "symbols", spamSymbolNames(result))
 	s.send(451, "4.7.1 Greylisting in effect; retry after "+retry.Round(time.Second).String())
 	s.resetTransaction()
 	return true
