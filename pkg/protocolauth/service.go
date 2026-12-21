@@ -124,6 +124,9 @@ func (s *Service) Authenticate(ctx context.Context, username, password, protocol
 		}
 	}()
 	result, err = s.authenticate(ctx, username, password, protocol)
+	if err == nil {
+		logLogin(protocol, username, ip, result)
+	}
 	if observer := s.logins.Load(); err == nil && observer != nil {
 		(*observer)(ctx, result.User.ID, ip)
 	}
@@ -230,6 +233,39 @@ var authLog = log.For(log.ModuleAuth)
 // typed (bounded), the client address, and the reason, so operators and log
 // based tooling see failures without debug logging.
 func logFailedLogin(protocol, username, ip string, err error) {
+	username = logUsername(username)
+	reason := "invalid credentials"
+	switch {
+	case errors.Is(err, ErrAppPasswordRequired):
+		reason = "application password required (second factor enabled)"
+	case !errors.Is(err, ErrInvalidCredentials):
+		reason = err.Error()
+	}
+	authLog.Warn("protocol login failed", "protocol", protocol, "user", username, "ip", ip, "reason", reason)
+}
+
+// sessionProtocols sign in once per connection. HTTP protocols (DAV, JMAP,
+// EWS, EAS) authenticate every request, and the access log names their user.
+var sessionProtocols = map[string]bool{model.AppProtocolIMAP: true, model.AppProtocolPOP3: true, model.AppProtocolSMTP: true, model.AppProtocolManageSieve: true}
+
+// logLogin records a successful sign-in on a session protocol: the account,
+// the name the client used, its address and whether an application
+// password or the account password was used, so an administrator can tell
+// which clients use an account.
+func logLogin(protocol, username, ip string, result Result) {
+	if !sessionProtocols[protocol] {
+		return
+	}
+	method := "password"
+	if result.AppPasswordID != "" {
+		method = "app password"
+	}
+	authLog.Info("protocol login succeeded", "protocol", protocol, "user", result.User.ID, "login", logUsername(username), "ip", ip, "method", method)
+}
+
+// logUsername bounds a client-supplied login name and drops control
+// characters before it is logged.
+func logUsername(username string) string {
 	username = strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f {
 			return -1
@@ -239,12 +275,5 @@ func logFailedLogin(protocol, username, ip string, err error) {
 	if len(username) > 128 {
 		username = username[:128]
 	}
-	reason := "invalid credentials"
-	switch {
-	case errors.Is(err, ErrAppPasswordRequired):
-		reason = "application password required (second factor enabled)"
-	case !errors.Is(err, ErrInvalidCredentials):
-		reason = err.Error()
-	}
-	authLog.Warn("protocol login failed", "protocol", protocol, "user", username, "ip", ip, "reason", reason)
+	return username
 }

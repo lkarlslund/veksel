@@ -3,9 +3,13 @@ package protocolauth
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/lkarlslund/veksel/pkg/log"
 	"github.com/lkarlslund/veksel/pkg/model"
 	"github.com/lkarlslund/veksel/pkg/ratelimit"
 	"github.com/lkarlslund/veksel/pkg/store"
@@ -147,5 +151,38 @@ func TestServiceThrottlesRepeatedFailuresBeforeComparingPasswords(t *testing.T) 
 	now = now.Add(time.Minute)
 	if _, err := service.Authenticate(attacker, "alice", "primary-password", model.AppProtocolDAV); err != nil {
 		t.Fatalf("login after window: %v", err)
+	}
+}
+
+// TestSessionLoginsAreLogged checks that a sign-in on a session protocol is
+// logged with the account, login name, client address and credential kind,
+// and that per-request HTTP protocols are left to the access log.
+func TestSessionLoginsAreLogged(t *testing.T) {
+	dir := t.TempDir()
+	if err := log.Setup(dir, "text", log.LevelOff, log.LevelInfo); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = log.Close() })
+	_, service := protocolAuthFixture(t)
+	ctx := ratelimit.WithClientIP(t.Context(), "192.0.2.7")
+	for _, protocol := range []string{model.AppProtocolIMAP, model.AppProtocolDAV} {
+		if _, err := service.Authenticate(ctx, "alice@example.test", "primary-password", protocol); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = log.Close()
+	files, _ := filepath.Glob(filepath.Join(dir, "*"))
+	var text strings.Builder
+	for _, file := range files {
+		data, _ := os.ReadFile(file)
+		text.Write(data)
+	}
+	if got := strings.Count(text.String(), "protocol login succeeded"); got != 1 {
+		t.Fatalf("logged %d logins, want the IMAP one only:\n%s", got, text.String())
+	}
+	for _, want := range []string{"protocol=imap", "user=alice", "login=alice@example.test", "ip=192.0.2.7", "method=password"} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("login line lacks %q:\n%s", want, text.String())
+		}
 	}
 }

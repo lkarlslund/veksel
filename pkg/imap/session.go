@@ -931,6 +931,8 @@ func (s *Session) cmdID(tag string, args []string) {
 		s.clientID = clientID
 		logger.Info("imap: client ID received",
 			"session", s.id,
+			"remote", s.conn.RemoteAddr().String(),
+			"user", s.userID,
 			"name", clientID.Name,
 			"version", clientID.Version,
 			"os", clientID.OS,
