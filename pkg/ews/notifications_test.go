@@ -282,3 +282,26 @@ func TestStreamingSubscriptionDeliversOnCommit(t *testing.T) {
 		t.Fatalf("GetStreamingEvents on unknown subscription = %s", body)
 	}
 }
+
+// TestStreamingTimeoutOutsideTheLimitIsHeldToIt checks that a
+// ConnectionTimeout above 30 minutes or below one is held to that range and
+// the stream opens, instead of an error the client answers by reconnecting
+// at once, over and over.
+func TestStreamingTimeoutOutsideTheLimitIsHeldToIt(t *testing.T) {
+	handler, _ := testHandler(t)
+	handler.streamingMinute = 5 * time.Millisecond
+	id, _ := subscribeAs(t, handler, `<m:Subscribe><m:StreamingSubscriptionRequest><t:FolderIds><t:DistinguishedFolderId Id="inbox"/></t:FolderIds><t:EventTypes>`+
+		`<t:EventType>NewMailEvent</t:EventType></t:EventTypes></m:StreamingSubscriptionRequest></m:Subscribe>`, "alice")
+	for _, timeout := range []string{"60", "0"} {
+		started := time.Now()
+		body := ewsRequest(t, handler, `<m:GetStreamingEvents><m:SubscriptionIds><t:SubscriptionId>`+id+`</t:SubscriptionId></m:SubscriptionIds><m:ConnectionTimeout>`+
+			timeout+`</m:ConnectionTimeout></m:GetStreamingEvents>`).Body.String()
+		elapsed := time.Since(started)
+		if strings.Contains(body, "ResponseClass=\"Error\"") || !strings.Contains(body, "<m:ConnectionStatus>OK</m:ConnectionStatus>") || !strings.Contains(body, "<m:ConnectionStatus>Closed</m:ConnectionStatus>") {
+			t.Fatalf("timeout %s: body = %s", timeout, body)
+		}
+		if timeout == "60" && elapsed >= 60*handler.streamingMinute {
+			t.Fatalf("timeout 60 held the stream %v, longer than the 30 minute limit", elapsed)
+		}
+	}
+}

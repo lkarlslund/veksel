@@ -588,10 +588,13 @@ func (h *Handler) getStreamingEvents(w http.ResponseWriter, r *http.Request, acc
 		_, _ = io.WriteString(w, envelope(body))
 	}
 	minutes, err := strconv.Atoi(strings.TrimSpace(op.descendantText("ConnectionTimeout")))
-	if err != nil || minutes < 1 || time.Duration(minutes)*time.Minute > maxStreamingConnection {
+	if err != nil {
 		writeOnce(responses("GetStreamingEvents", []responseMessage{{err: errInvalidSubscriptionReq}}))
 		return
 	}
+	// A timeout outside 1–30 minutes is held to that range rather than
+	// refused: a client refused here reconnects at once and keeps asking.
+	minutes = max(1, min(minutes, int(maxStreamingConnection/time.Minute)))
 	var subs []*subscription
 	if ids := op.child("SubscriptionIds"); ids != nil {
 		for _, child := range ids.Children {
