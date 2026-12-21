@@ -1365,7 +1365,7 @@ total is compared to three thresholds:
 | `antispam_uribl_zones` | `[dbl.spamhaus.org multi.surbl.org multi.uribl.com]` | Blocklists queried for registrable domains linked in the body |
 | `antispam_dns_resolver` | empty | IP address and optional port of the resolver used for blocklist lookups; empty uses the system resolver |
 | `antispam_trusted_networks` | `[]` | IP addresses or CIDR prefixes never looked up in blocklists |
-| `antispam_protected_brands` | `[]` | Brand names (`Contoso Bank`, at least three letters) or registrable domains (`paypal.com`) guarded against impersonation and lookalikes in addition to the hosted domains; up to 256 entries of 64 bytes |
+| `antispam_protected_brands` | `[]` | Brand names (`Contoso Bank`, at least three letters) or registrable domains (`paypal.com`) guarded against impersonation and lookalikes in addition to the hosted domains; up to 256 entries, brands of up to 64 bytes. `Brand = group.example other.example` adds up to 16 space-separated domains that also send as the brand; `* = reviews.example` names senders that may mention any brand |
 | `antispam_url_shorteners` | bit.ly, bitly.com, tinyurl.com, t.co, goo.gl, ow.ly, is.gd, buff.ly, rebrand.ly, cutt.ly, shorturl.at, tiny.cc, rb.gy, t.ly, v.gd, s.id, lnkd.in, bl.ink, clck.ru, shorte.st, adf.ly, qrco.de | Link hosts scored as URL shorteners (host names, up to 512) |
 
 Thresholds must keep greylist ≤ junk < reject. All settings are validated and
@@ -1486,7 +1486,12 @@ are protected without a restart. Hosted domain names are always protected:
 in a display name they score `PHISH_INTERNAL_NAME`, and lookalikes of them
 score `PHISH_LOOKALIKE_DOMAIN`; `PHISH_BRAND` covers `antispam_protected_brands`,
 since colleagues and partners routinely mention the organization's own name
-in subjects.
+in subjects. A brand mention is excused when DMARC passes for the brand's own
+domain (a name such as `Contoso Parcel` matches `contosoparcel.com`), for one
+of the sender domains listed after `=` in its entry, or for a domain in a
+`* = …` entry, such as a review service whose invitations name the shop or
+carrier being reviewed. A brand's listed senders are never scored as
+lookalikes of it.
 
 ### Attachment policy
 

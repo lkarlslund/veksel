@@ -40,6 +40,8 @@ const (
 	maxProtectedBrands            = 256
 	maxURLShorteners              = 512
 	maxBrandLength                = 64
+	maxBrandSenders               = 16
+	maxBrandEntryBytes            = 1024
 	maxAnchorTextBytes            = 256
 	identityRetryInterval         = 10 * time.Second
 	DefaultIdentityCacheTTL       = time.Minute
@@ -165,6 +167,10 @@ type protected struct {
 	label   string // lower-case label or compacted name
 	skel    string // skeleton of label
 	phrase  string // skeleton of the name as words, for text matching
+	// senders are further registrable domains that send as the brand, such
+	// as a parcel carrier's group domain; a DMARC pass from one excuses a
+	// mention, and none of them is a lookalike of the brand.
+	senders []string
 }
 
 // newProtected parses a brand entry: a domain such as paypal.com, or a
@@ -189,14 +195,63 @@ func newProtected(display, entry string) (protected, bool) {
 
 // phishConfig is the prepared phishing configuration of one engine.
 type phishConfig struct {
-	brands     []protected
+	brands []protected
+	// anySender holds the domains that may name any protected brand once
+	// DMARC passes for them, such as a review service writing on behalf of
+	// many companies.
+	anySender  map[string]bool
 	shorteners map[string]bool
 }
 
+// anyBrandSenders is the brand part of an entry whose senders may name
+// every protected brand.
+const anyBrandSenders = "*"
+
+// splitBrandEntry splits a protected brand entry, "Brand" or
+// "Brand = sender.example other.example", into the brand and the registrable
+// domains that may send as it. Senders are separated by spaces because the
+// settings form separates list entries with commas.
+func splitBrandEntry(entry string) (string, []string, error) {
+	brand, list, found := strings.Cut(entry, "=")
+	brand = strings.TrimSpace(brand)
+	if !found {
+		return brand, nil, nil
+	}
+	fields := strings.Fields(list)
+	if len(fields) == 0 {
+		return "", nil, fmt.Errorf("protected brand %q names no sender domains after =", brand)
+	}
+	if len(fields) > maxBrandSenders {
+		return "", nil, fmt.Errorf("protected brand %q has more than %d sender domains", brand, maxBrandSenders)
+	}
+	senders := make([]string, 0, len(fields))
+	for _, field := range fields {
+		domain, ok := registrableDomain(field)
+		if !ok {
+			return "", nil, fmt.Errorf("sender %q of protected brand %q must be a registrable domain", field, brand)
+		}
+		if !slices.Contains(senders, domain) {
+			senders = append(senders, domain)
+		}
+	}
+	return brand, senders, nil
+}
+
 func newPhishConfig(config Config) phishConfig {
-	prepared := phishConfig{shorteners: make(map[string]bool, len(config.URLShorteners))}
+	prepared := phishConfig{anySender: map[string]bool{}, shorteners: make(map[string]bool, len(config.URLShorteners))}
 	for _, entry := range config.ProtectedBrands {
-		if brand, ok := newProtected(strings.TrimSpace(entry), entry); ok {
+		name, senders, err := splitBrandEntry(entry)
+		if err != nil {
+			continue
+		}
+		if name == anyBrandSenders {
+			for _, sender := range senders {
+				prepared.anySender[sender] = true
+			}
+			continue
+		}
+		if brand, ok := newProtected(name, name); ok {
+			brand.senders = senders
 			prepared.brands = append(prepared.brands, brand)
 		}
 	}
@@ -216,11 +271,24 @@ func parsePhishSettings(brands, shorteners []string) ([]string, []string, error)
 	parsedBrands := make([]string, 0, len(brands))
 	for _, entry := range brands {
 		entry = strings.TrimSpace(entry)
-		if len(entry) > maxBrandLength {
-			return nil, nil, fmt.Errorf("protected brand %q exceeds %d bytes", entry, maxBrandLength)
+		if len(entry) > maxBrandEntryBytes {
+			return nil, nil, fmt.Errorf("protected brand entry %q exceeds %d bytes", entry, maxBrandEntryBytes)
 		}
-		if _, ok := newProtected(entry, entry); !ok {
-			return nil, nil, fmt.Errorf("protected brand %q must be a name of at least three letters or a registrable domain", entry)
+		name, senders, err := splitBrandEntry(entry)
+		if err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case name == anyBrandSenders:
+			if len(senders) == 0 {
+				return nil, nil, fmt.Errorf("protected brand entry %q needs sender domains: * = review.example", entry)
+			}
+		case len(name) > maxBrandLength:
+			return nil, nil, fmt.Errorf("protected brand %q exceeds %d bytes", name, maxBrandLength)
+		default:
+			if _, ok := newProtected(name, name); !ok {
+				return nil, nil, fmt.Errorf("protected brand %q must be a name of at least three letters or a registrable domain", name)
+			}
 		}
 		parsedBrands = append(parsedBrands, entry)
 	}
@@ -285,7 +353,7 @@ func (e *Engine) scorePhishing(ctx context.Context, symbols *symbolSet, headers 
 	subjectSkeleton := skeleton(normalizeName(subject))
 	for _, brand := range e.phish.brands {
 		mentioned := containsWord(nameSkeleton, brand.phrase) || containsWord(subjectSkeleton, brand.phrase)
-		if mentioned && !brandAuthenticated(brand, fromOrg, m.DMARC) {
+		if mentioned && !e.phish.brandAuthenticated(brand, fromOrg, m.DMARC) {
 			phishSymbol(symbols, symbolPhishBrand, brand.display)
 		}
 	}
@@ -302,8 +370,11 @@ func (e *Engine) scorePhishing(ctx context.Context, symbols *symbolSet, headers 
 		if mixedScript(candidate.unicodeLabel) {
 			phishSymbol(symbols, symbolPhishMixedScript, candidate.unicodeDomain)
 		}
+		if e.phish.anySender[candidate.domain] {
+			return
+		}
 		for _, target := range protectedSet {
-			if imitates(candidate, target) {
+			if !slices.Contains(target.senders, candidate.domain) && imitates(candidate, target) {
 				phishSymbol(symbols, symbolPhishLookalike, candidate.unicodeDomain+" ~ "+target.display)
 			}
 		}
@@ -376,12 +447,13 @@ func phishSymbol(symbols *symbolSet, name, option string) {
 }
 
 // brandAuthenticated reports whether a DMARC pass authenticates the From
-// domain as brand.
-func brandAuthenticated(brand protected, fromOrg, dmarc string) bool {
+// domain as brand: the brand's own domain, one of its configured senders,
+// or a sender allowed to name any brand.
+func (p phishConfig) brandAuthenticated(brand protected, fromOrg, dmarc string) bool {
 	if !strings.EqualFold(dmarc, "pass") || fromOrg == "" {
 		return false
 	}
-	if brand.domain != "" && fromOrg == brand.domain {
+	if brand.domain != "" && fromOrg == brand.domain || slices.Contains(brand.senders, fromOrg) || p.anySender[fromOrg] {
 		return true
 	}
 	return skeleton(strings.ReplaceAll(domainLabel(fromOrg), "-", "")) == brand.skel

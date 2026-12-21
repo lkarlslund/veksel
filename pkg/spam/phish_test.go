@@ -238,6 +238,9 @@ func TestPhishingSettingsValidateAndOverride(t *testing.T) {
 		"long brand":       {ProtectedBrands: []string{strings.Repeat("a", 65)}},
 		"bad shortener":    {URLShorteners: []string{"https://bit.ly/"}},
 		"too many brands":  {ProtectedBrands: make([]string, maxProtectedBrands+1)},
+		"no senders":       {ProtectedBrands: []string{"Contoso Bank ="}},
+		"bad sender":       {ProtectedBrands: []string{"Contoso Bank = not-a-domain"}},
+		"any brand alone":  {ProtectedBrands: []string{"*"}},
 	} {
 		settings.Thresholds = DefaultThresholds()
 		if _, err := ParseSettings(settings); err == nil {
@@ -339,5 +342,32 @@ func TestNewsletterTraitsAreNotPhishing(t *testing.T) {
 	}
 	if _, ok := symbols[symbolPhishDisplayAddr]; !ok {
 		t.Errorf("encoded display address missing PHISH_DISPLAY_ADDR: %+v", symbols)
+	}
+}
+
+// TestBrandSendersMayNameTheBrand checks the sender domains of a protected
+// brand entry: a DMARC pass from one of a brand's senders, or from a sender
+// allowed to name any brand, excuses a mention; the brand's senders are no
+// lookalikes of it; other senders still score.
+func TestBrandSendersMayNameTheBrand(t *testing.T) {
+	engine := phishEngine(t, "Contoso Parcel = contoso-group.eu contosoparcel.dk", "* = reviewservice.org")
+	cases := []struct {
+		name, dmarc, from, subject string
+		brand                      bool
+	}{
+		{"brand's group domain", "pass", `"Contoso Parcel" <track@mail.contoso-group.eu>`, "Your parcel is on its way", false},
+		{"brand's other domain", "pass", `"Contoso Parcel" <info@contosoparcel.dk>`, "Delivery today", false},
+		{"group domain without DMARC", "fail", `"Contoso Parcel" <track@contoso-group.eu>`, "Your parcel is on its way", true},
+		{"review service naming the brand", "pass", `"Reviews" <invite@mail.reviewservice.org>`, "How was your delivery with Contoso Parcel?", false},
+		{"another sender naming the brand", "pass", `"Contoso Parcel" <x@partner.org>`, "Your parcel is on its way", true},
+	}
+	for _, c := range cases {
+		found := phishSymbols(t, engine, phishMessage(c.dmarc, "", "From: "+c.from, "Subject: "+c.subject))
+		if _, ok := found[symbolPhishBrand]; ok != c.brand {
+			t.Errorf("%s: PHISH_BRAND = %t, want %t (%v)", c.name, ok, c.brand, found)
+		}
+		if _, ok := found[symbolPhishLookalike]; ok && !c.brand {
+			t.Errorf("%s: scored a lookalike: %v", c.name, found[symbolPhishLookalike])
+		}
 	}
 }
