@@ -50,7 +50,8 @@ var builtinSymbols = map[string]symbolInfo{
 	symbolPhishURLShortener:       {0.5, "Link uses a URL shortener that hides its destination"},
 	symbolPhishURLScript:          {3.0, "Link or form uses a javascript:, vbscript:, or data: URI"},
 	symbolPhishHTMLForm:           {3.0, "HTML body contains a password field or a form posting to another domain"},
-	symbolPhishBrand:              {3.0, "Display name or subject names a protected brand the sender is not DMARC-authenticated for"},
+	symbolPhishBrand:              {4.0, "Display name names a protected brand the sender is not DMARC-authenticated for"},
+	symbolPhishBrandSubject:       {1.5, "Subject names a protected brand the sender is not DMARC-authenticated for"},
 	"USER_ALLOWLIST":              {0, "Sender is on the recipient's allow list"},
 	"USER_BLOCKLIST":              {0, "Sender is on the recipient's block list"},
 }

@@ -101,8 +101,8 @@ func TestPhishingSymbolsFireWithEvidence(t *testing.T) {
 		{"password field", phishMessage("pass", `<form><input type="Password" name="p"></form>`, "From: a@shop.org"), symbolPhishHTMLForm, "password field"},
 		{"off-domain form", phishMessage("pass", `<form action="https://collect.harvest.ru/p" method="post"><input name="u"></form>`, "From: a@shop.org"), symbolPhishHTMLForm, "form posts to harvest.ru"},
 		{"brand in display name", phishMessage("pass", "", `From: "PayPal Service" <service@notify-center.com>`), symbolPhishBrand, "PayPal"},
-		{"brand in subject", phishMessage("pass", "", "From: x@notify-center.com", "Subject: Your CONTOSO  bank account is locked"), symbolPhishBrand, "Contoso Bank"},
-		{"confusable brand in subject", phishMessage("pass", "", "From: x@notify-center.com", "Subject: =?utf-8?b?UGF5UGFJIGFsZXJ0?="), symbolPhishBrand, "PayPal"},
+		{"brand in subject", phishMessage("pass", "", "From: x@notify-center.com", "Subject: Your CONTOSO  bank account is locked"), symbolPhishBrandSubject, "Contoso Bank"},
+		{"confusable brand in subject", phishMessage("pass", "", "From: x@notify-center.com", "Subject: =?utf-8?b?UGF5UGFJIGFsZXJ0?="), symbolPhishBrandSubject, "PayPal"},
 		{"brand without dmarc pass", phishMessage("fail", "", `From: "PayPal" <service@paypal.com>`), symbolPhishBrand, "PayPal"},
 	}
 	for _, test := range tests {

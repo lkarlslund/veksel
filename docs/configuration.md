@@ -1477,14 +1477,15 @@ score can be overridden with `antispam_symbol_scores`.
 | `PHISH_URL_SCRIPT` | 3 | An `href`, `action`, or `formaction` with a `javascript:`, `vbscript:`, or `data:` URI (whitespace inside the scheme is ignored; `data:` images in `src` are not flagged) |
 | `PHISH_HTML_FORM` | 3 | The HTML body has a password input or a form posting to a domain other than the From domain |
 | `SPAMTRAP_HIT` | 10 | The transaction was also addressed to a spamtrap (see [Spamtraps](#spamtraps)) |
-| `PHISH_BRAND` | 3 | The display name or subject names a protected brand as a whole word (homoglyphs folded) unless DMARC passes for a From domain that is the brand's domain or carries its name |
+| `PHISH_BRAND` | 4 | The display name names a protected brand as a whole word (homoglyphs folded) unless DMARC passes for a From domain that is the brand's domain, carries its name, or is one of its listed senders |
+| `PHISH_BRAND_SUBJECT` | 1.5 | Only the subject names such a brand; shops and services routinely name the carrier or bank they use, so this weighs less |
 
 Hosted domains and local display names come from the domain and account
 directory through a cache refreshed every minute (a failed refresh keeps the
 previous list and retries after 10 seconds), so new domains and renamed users
 are protected without a restart. Hosted domain names are always protected:
 in a display name they score `PHISH_INTERNAL_NAME`, and lookalikes of them
-score `PHISH_LOOKALIKE_DOMAIN`; `PHISH_BRAND` covers `antispam_protected_brands`,
+score `PHISH_LOOKALIKE_DOMAIN`; `PHISH_BRAND` and `PHISH_BRAND_SUBJECT` cover `antispam_protected_brands`,
 since colleagues and partners routinely mention the organization's own name
 in subjects. A brand mention is excused when DMARC passes for the brand's own
 domain (a name such as `Contoso Parcel` matches `contosoparcel.com`), for one

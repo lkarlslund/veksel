@@ -36,6 +36,7 @@ const (
 	symbolPhishURLScript          = "PHISH_URL_SCRIPT"
 	symbolPhishHTMLForm           = "PHISH_HTML_FORM"
 	symbolPhishBrand              = "PHISH_BRAND"
+	symbolPhishBrandSubject       = "PHISH_BRAND_SUBJECT"
 	maxOptionBytes                = 96
 	maxProtectedBrands            = 256
 	maxURLShorteners              = 512
@@ -352,9 +353,16 @@ func (e *Engine) scorePhishing(ctx context.Context, symbols *symbolSet, headers 
 	subject := decodeHeader(headers["subject"])
 	subjectSkeleton := skeleton(normalizeName(subject))
 	for _, brand := range e.phish.brands {
-		mentioned := containsWord(nameSkeleton, brand.phrase) || containsWord(subjectSkeleton, brand.phrase)
-		if mentioned && !e.phish.brandAuthenticated(brand, fromOrg, m.DMARC) {
+		// Only an impostor sends under a brand's name; shops and services
+		// routinely name the carrier or bank in a subject, so that weighs less.
+		named, subjectNamed := containsWord(nameSkeleton, brand.phrase), containsWord(subjectSkeleton, brand.phrase)
+		if !named && !subjectNamed || e.phish.brandAuthenticated(brand, fromOrg, m.DMARC) {
+			continue
+		}
+		if named {
 			phishSymbol(symbols, symbolPhishBrand, brand.display)
+		} else {
+			phishSymbol(symbols, symbolPhishBrandSubject, brand.display)
 		}
 	}
 
