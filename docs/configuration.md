@@ -1896,7 +1896,7 @@ Settings not covered by a focused table above, with their defaults. Together wit
 | `smtp_submission_listen` | `0.0.0.0:587` | Submission bind address |
 | `smtp_implicit_tls_enabled` | `false` | SMTPS implicit-TLS listener; off by default |
 | `smtp_tls_listen` | `0.0.0.0:465` | SMTPS bind address |
-| `smtp_certificate` | empty | Certificate id for the SMTP listeners; empty uses the default certificate. With an ACME certificate, SMTP presents the RSA certificate to every client that accepts RSA, since Exchange Online's TLS 1.3 client ends the handshake when given an ECDSA chain |
+| `smtp_certificate` | empty | Certificate id for the SMTP listeners; empty uses the default certificate |
 | `smtp_max_recipients` | `100` | Maximum recipients per message |
 | `smtp_max_message_size` | `52428800` | Maximum message size in bytes (50 MiB) |
 | `smtp_vrfy_enabled` | `false` | Allow VRFY (enables user enumeration; keep off) |
