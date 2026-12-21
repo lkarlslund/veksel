@@ -615,3 +615,58 @@ func testCertificate(t *testing.T, name string) (string, string) {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
 		string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
 }
+
+// recordingSessionCache counts the session tickets a server hands out.
+type recordingSessionCache struct{ puts int }
+
+func (c *recordingSessionCache) Get(string) (*tls.ClientSessionState, bool) { return nil, false }
+func (c *recordingSessionCache) Put(_ string, cs *tls.ClientSessionState) {
+	if cs != nil {
+		c.puts++
+	}
+}
+
+// TestSMTPIssuesNoSessionTickets checks that SMTP sends no TLS 1.3 session
+// ticket, which Microsoft's SMTP client cannot take together with the
+// server's Finished message, while POP3 still offers resumption.
+func TestSMTPIssuesNoSessionTickets(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		proto   *protocolDefinition
+		probe   protocolProbe
+		enable  func(cfg *config.Config)
+		tickets bool
+	}{
+		{"smtp", &smtpProtocol, smtpProbe, func(cfg *config.Config) {
+			cfg.SmtpEnabled, cfg.SmtpImplicitTLSEnabled, cfg.SmtpTLSListen, cfg.SmtpCertificate = false, true, "127.0.0.1:0", "stored:mx.example.test"
+		}, false},
+		{"pop3", &pop3Protocol, pop3Probe, func(cfg *config.Config) {
+			cfg.Pop3Enabled, cfg.Pop3TLSEnabled, cfg.Pop3TlsListen, cfg.Pop3Certificate = false, true, "127.0.0.1:0", "stored:mx.example.test"
+		}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			control := newTestProtocolControl(t)
+			controllers := control.controllers
+			controllers.setSMTPDependencies(smtpDependencies{delivery: &smtp.Delivery{}})
+			certPEM, keyPEM := testCertificate(t, "mx.example.test")
+			if _, err := controllers.ts.TLSCertStore().Create(t.Context(), "mx.example.test", certPEM, keyPEM); err != nil {
+				t.Fatal(err)
+			}
+			next := *controllers.config()
+			test.enable(&next)
+			if err := controllers.reconfigure(&next, test.proto); err != nil {
+				t.Fatal(err)
+			}
+			cache := &recordingSessionCache{}
+			clientTLS := &tls.Config{ServerName: "mx.example.test", InsecureSkipVerify: true, MinVersion: tls.VersionTLS13, ClientSessionCache: cache} //nolint:gosec // the test certificate is self-signed
+			conn, _, _ := test.probe.dial(t, test.proto.state(controllers).status().Listeners[0], clientTLS)
+			defer conn.Close()
+			if version := conn.(*tls.Conn).ConnectionState().Version; version != tls.VersionTLS13 {
+				t.Fatalf("negotiated %x, want TLS 1.3", version)
+			}
+			if got := cache.puts > 0; got != test.tickets {
+				t.Fatalf("session tickets issued = %v, want %v", got, test.tickets)
+			}
+		})
+	}
+}

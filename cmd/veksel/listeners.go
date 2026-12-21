@@ -34,6 +34,12 @@ type protocolDefinition struct {
 	label       string // error label, e.g. "IMAP"
 	state       func(*protocolControllers) *protocolState
 	certificate func(*config.Config) (assignment, certFile, keyFile string)
+	// noSessionTickets turns TLS session tickets off. Go sends a TLS 1.3
+	// ticket together with its Finished message, and Microsoft's SMTP
+	// client (Exchange Online, Outlook.com) ends such a handshake without
+	// an alert, so its mail waits for a TLS 1.2 retry or arrives
+	// unencrypted (golang/go#70232).
+	noSessionTickets bool
 	// listeners plans the listeners for cfg. serverTLS is the protocol's
 	// live handshake configuration, nil when no certificate is assigned.
 	// Problems name listeners skipped for a missing certificate; an error
@@ -99,7 +105,8 @@ var (
 		certificate: func(cfg *config.Config) (string, string, string) {
 			return cfg.SmtpCertificate, cfg.SmtpTlsCert, cfg.SmtpTlsKey
 		},
-		listeners: (*protocolControllers).smtpListeners,
+		noSessionTickets: true,
+		listeners:        (*protocolControllers).smtpListeners,
 	}
 	manageSieveProtocol = protocolDefinition{
 		name: "managesieve", label: "ManageSieve",
@@ -139,6 +146,10 @@ func (c *protocolControllers) applyProtocol(ctx context.Context, protocol *proto
 		log.Error(protocol.name+": failed to load assigned TLS certificate", "error", err)
 		problems = append(problems, err)
 		certificate = nil
+	}
+	if certificate != nil && protocol.noSessionTickets {
+		certificate = certificate.Clone()
+		certificate.SessionTicketsDisabled = true
 	}
 	var serverTLS *tls.Config
 	if certificate != nil {

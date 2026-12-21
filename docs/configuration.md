@@ -1896,7 +1896,7 @@ Settings not covered by a focused table above, with their defaults. Together wit
 | `smtp_submission_listen` | `0.0.0.0:587` | Submission bind address |
 | `smtp_implicit_tls_enabled` | `false` | SMTPS implicit-TLS listener; off by default |
 | `smtp_tls_listen` | `0.0.0.0:465` | SMTPS bind address |
-| `smtp_certificate` | empty | Certificate id for the SMTP listeners; empty uses the default certificate |
+| `smtp_certificate` | empty | Certificate id for the SMTP listeners; empty uses the default certificate. SMTP issues no TLS session tickets: Microsoft's SMTP client (Exchange Online, Outlook.com) ends a TLS 1.3 handshake that carries one |
 | `smtp_max_recipients` | `100` | Maximum recipients per message |
 | `smtp_max_message_size` | `52428800` | Maximum message size in bytes (50 MiB) |
 | `smtp_vrfy_enabled` | `false` | Allow VRFY (enables user enumeration; keep off) |
