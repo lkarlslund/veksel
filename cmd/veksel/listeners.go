@@ -15,6 +15,7 @@ import (
 
 	"github.com/lkarlslund/veksel/pkg/attachment"
 	"github.com/lkarlslund/veksel/pkg/authz"
+	"github.com/lkarlslund/veksel/pkg/certificates"
 	"github.com/lkarlslund/veksel/pkg/config"
 	"github.com/lkarlslund/veksel/pkg/imap"
 	"github.com/lkarlslund/veksel/pkg/log"
@@ -34,6 +35,9 @@ type protocolDefinition struct {
 	label       string // error label, e.g. "IMAP"
 	state       func(*protocolControllers) *protocolState
 	certificate func(*config.Config) (assignment, certFile, keyFile string)
+	// preferRSA presents the RSA certificate of an ACME assignment to every
+	// client that accepts one (see certificates.PreferRSA).
+	preferRSA bool
 	// listeners plans the listeners for cfg. serverTLS is the protocol's
 	// live handshake configuration, nil when no certificate is assigned.
 	// Problems name listeners skipped for a missing certificate; an error
@@ -99,6 +103,7 @@ var (
 		certificate: func(cfg *config.Config) (string, string, string) {
 			return cfg.SmtpCertificate, cfg.SmtpTlsCert, cfg.SmtpTlsKey
 		},
+		preferRSA: true,
 		listeners: (*protocolControllers).smtpListeners,
 	}
 	manageSieveProtocol = protocolDefinition{
@@ -139,6 +144,9 @@ func (c *protocolControllers) applyProtocol(ctx context.Context, protocol *proto
 		log.Error(protocol.name+": failed to load assigned TLS certificate", "error", err)
 		problems = append(problems, err)
 		certificate = nil
+	}
+	if protocol.preferRSA {
+		certificate = certificates.PreferRSA(certificate)
 	}
 	var serverTLS *tls.Config
 	if certificate != nil {
