@@ -26,7 +26,7 @@ func TestRichComposerAndMessageToolsContracts(t *testing.T) {
 		// Composer: plain-text toggle with confirmation, inline images as Content-ID parts, HTML drafts and quoting.
 		"compose-format-toggle", "Switch this message to plain text?", "payload.html=content.html", "content_id:cid", "image.setAttribute('src',`cid:${cid}`)", "withInlineImages(payload.html,attachments)", "quotedOriginalHTML(message)", "<blockquote type=\"cite\"", "data-veksel-signature", "signature.html||textToRichHTML(signature.text)", "name=\"read_receipt\"", "read_receipt:form.get('read_receipt')==='on'",
 		// Reader tools.
-		"resolveMessageImages(root,item,projection,showRemote)", "image.src=image.dataset.remoteSrc", "data-remote-images=\"always\"", "'/api/v1/user/remote-image-senders/'", "data-receipt=\"send\"", "messageURL(item,'/receipt')", "messageURL(item,'/source')", "messageURL(item,'/eml')", "printMailMessages", "data-conversation-print", "id='message-source-dialog'",
+		"resolveMessageImages(root,item,projection,showRemote)", "image.src=messageURL(item,'/remote-image?url='+encodeURIComponent(image.dataset.remoteSrc))", "data-remote-images=\"always\"", "'/api/v1/user/remote-image-senders/'", "data-receipt=\"send\"", "messageURL(item,'/receipt')", "messageURL(item,'/source')", "messageURL(item,'/eml')", "printMailMessages", "data-conversation-print", "id='message-source-dialog'",
 		// Rich signatures in Settings.
 		"createRichEditor({label:`Signature for ${form.dataset.signatureIdentity}`", "html:clear||!editor.hasFormatting()?'':markup",
 	} {

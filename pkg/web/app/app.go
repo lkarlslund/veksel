@@ -46,6 +46,7 @@ import (
 	"github.com/lkarlslund/veksel/pkg/metrics"
 	"github.com/lkarlslund/veksel/pkg/migration"
 	"github.com/lkarlslund/veksel/pkg/model"
+	"github.com/lkarlslund/veksel/pkg/netguard"
 	"github.com/lkarlslund/veksel/pkg/protocolauth"
 	"github.com/lkarlslund/veksel/pkg/ratelimit"
 	"github.com/lkarlslund/veksel/pkg/rules"
@@ -179,6 +180,12 @@ type Handler struct {
 	port25Dial            func(ctx context.Context, network, address string) (net.Conn, error)
 	deliverabilityLimiter *ratelimit.Limiter
 	templates             *template.Template
+
+	// remoteImageDialer, when set, replaces the public-only dialer the
+	// remote image proxy fetches with; tests point it at a local server.
+	remoteImageDialer *netguard.Dialer
+	remoteImageOnce   sync.Once
+	remoteImageHTTP   *http.Client
 
 	// changeRetentionObservers follow change history retention, which
 	// other runtime owners (JMAP submission history) share.

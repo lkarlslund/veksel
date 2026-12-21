@@ -18,9 +18,19 @@ import (
 // alice@example.test, and a second user "bob".
 func richMailFixture(t *testing.T) (*acceptingSubmissionQueue, *model.TypedStore, string, *http.Client, string) {
 	t.Helper()
+	return richMailFixtureWith(t, nil)
+}
+
+// richMailFixtureWith is richMailFixture with a hook that adjusts the
+// handler before it serves.
+func richMailFixtureWith(t *testing.T, configure func(*Handler)) (*acceptingSubmissionQueue, *model.TypedStore, string, *http.Client, string) {
+	t.Helper()
 	handler, ts := testHandler(t)
 	mailQueue := &acceptingSubmissionQueue{}
 	handler.SetMailQueue(mailQueue)
+	if configure != nil {
+		configure(handler)
+	}
 	mux := http.NewServeMux()
 	handler.Register(mux)
 	server := serveTestApp(t, handler, mux)

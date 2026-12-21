@@ -29,7 +29,8 @@ type htmlSanitizer struct {
 // safeEmailElements are kept with their (filtered) attributes; any other
 // element is unwrapped and only its children survive.
 var safeEmailElements = map[string]bool{
-	"a": true, "b": true, "blockquote": true, "br": true, "caption": true, "code": true, "del": true, "div": true,
+	"a": true, "b": true, "blockquote": true, "br": true, "caption": true, "center": true, "code": true, "col": true,
+	"colgroup": true, "del": true, "div": true,
 	"em": true, "h1": true, "h2": true, "h3": true, "h4": true, "h5": true, "h6": true, "hr": true,
 	"i": true, "img": true, "ins": true, "li": true, "ol": true, "p": true, "pre": true, "s": true, "small": true,
 	"span": true, "strike": true, "strong": true, "sub": true, "sup": true, "table": true, "tbody": true,
@@ -44,27 +45,68 @@ var droppedEmailElements = map[string]bool{
 	"svg": true, "template": true, "textarea": true, "title": true, "video": true,
 }
 
-// activeEmailElements are the dropped elements that execute, embed, submit,
-// or load content; dropping head, title, style, or meta is not worth a notice.
+// activeEmailElements are the dropped elements that execute, embed, or
+// submit content. Dropping head, title, style, a stylesheet or font link, or
+// a meta tag that only names the charset is not worth a notice: nearly every
+// newsletter carries them.
 var activeEmailElements = map[string]bool{
 	"applet": true, "audio": true, "base": true, "button": true, "canvas": true, "embed": true, "form": true,
-	"frame": true, "frameset": true, "iframe": true, "input": true, "link": true, "math": true, "object": true,
+	"frame": true, "frameset": true, "iframe": true, "input": true, "math": true, "object": true,
 	"script": true, "select": true, "svg": true, "template": true, "textarea": true, "video": true,
 }
 
+// activeMetaHeaders are the http-equiv values that act on the page.
+var activeMetaHeaders = map[string]bool{"refresh": true, "set-cookie": true, "content-security-policy": true}
+
+// layoutAttributes are the presentational table attributes newsletters lay
+// out with; each value is checked against its pattern and none can load a
+// resource.
+var layoutAttributes = map[string]map[string]*regexp.Regexp{
+	"table":    {"align": alignValue, "bgcolor": colorValue, "border": cssDigits, "cellpadding": cssDigits, "cellspacing": cssDigits, "height": lengthValue, "width": lengthValue},
+	"tr":       {"align": alignValue, "bgcolor": colorValue, "valign": valignValue},
+	"td":       {"align": alignValue, "bgcolor": colorValue, "height": lengthValue, "valign": valignValue, "width": lengthValue},
+	"th":       {"align": alignValue, "bgcolor": colorValue, "height": lengthValue, "valign": valignValue, "width": lengthValue},
+	"col":      {"align": alignValue, "span": cssDigits, "valign": valignValue, "width": lengthValue},
+	"colgroup": {"align": alignValue, "span": cssDigits, "valign": valignValue, "width": lengthValue},
+	"tbody":    {"align": alignValue, "valign": valignValue},
+	"thead":    {"align": alignValue, "valign": valignValue},
+	"tfoot":    {"align": alignValue, "valign": valignValue},
+	"div":      {"align": alignValue},
+	"p":        {"align": alignValue},
+	"h1":       {"align": alignValue}, "h2": {"align": alignValue}, "h3": {"align": alignValue},
+	"h4": {"align": alignValue}, "h5": {"align": alignValue}, "h6": {"align": alignValue},
+}
+
 // safeCSSProperties are presentational declarations allowed in style
-// attributes. Positioning, display, overflow, and anything that can load a
-// resource are excluded so message content cannot overlay the application.
+// attributes. Positioning, overflow, and anything that can load a resource
+// are excluded so message content cannot overlay the application; the
+// background shorthand passes only without an image, since sanitizeCSS
+// refuses every function but the color ones.
 var safeCSSProperties = map[string]bool{
-	"background-color": true, "border": true, "border-bottom": true, "border-collapse": true, "border-color": true,
-	"border-left": true, "border-radius": true, "border-right": true, "border-spacing": true, "border-style": true,
-	"border-top": true, "border-width": true, "color": true, "direction": true, "font-family": true, "font-size": true,
-	"font-style": true, "font-variant": true, "font-weight": true, "height": true, "letter-spacing": true,
-	"line-height": true, "list-style-type": true, "margin": true, "margin-bottom": true, "margin-left": true,
-	"margin-right": true, "margin-top": true, "max-width": true, "min-width": true, "padding": true,
-	"padding-bottom": true, "padding-left": true, "padding-right": true, "padding-top": true, "text-align": true,
-	"text-decoration": true, "text-decoration-color": true, "text-decoration-line": true, "text-indent": true,
-	"text-transform": true, "vertical-align": true, "white-space": true, "width": true,
+	"background": true, "background-color": true, "border": true, "border-bottom": true, "border-bottom-color": true,
+	"border-bottom-left-radius": true, "border-bottom-right-radius": true, "border-bottom-style": true,
+	"border-bottom-width": true, "border-collapse": true, "border-color": true, "border-left": true,
+	"border-left-color": true, "border-left-style": true, "border-left-width": true, "border-radius": true,
+	"border-right": true, "border-right-color": true, "border-right-style": true, "border-right-width": true,
+	"border-spacing": true, "border-style": true, "border-top": true, "border-top-color": true,
+	"border-top-left-radius": true, "border-top-right-radius": true, "border-top-style": true,
+	"border-top-width": true, "border-width": true, "color": true, "direction": true, "display": true, "font": true,
+	"font-family": true, "font-size": true, "font-style": true, "font-variant": true, "font-weight": true,
+	"height": true, "letter-spacing": true, "line-height": true, "list-style-type": true, "margin": true,
+	"margin-bottom": true, "margin-left": true, "margin-right": true, "margin-top": true, "max-height": true,
+	"max-width": true, "min-height": true, "min-width": true, "overflow-wrap": true, "padding": true,
+	"padding-bottom": true, "padding-left": true, "padding-right": true, "padding-top": true, "table-layout": true,
+	"text-align": true, "text-decoration": true, "text-decoration-color": true, "text-decoration-line": true,
+	"text-indent": true, "text-transform": true, "vertical-align": true, "white-space": true, "width": true,
+	"word-break": true, "word-spacing": true, "word-wrap": true,
+}
+
+// safeDisplayValues are the display values a message may use: the block,
+// inline, and table flow newsletters lay out with, and none for the hidden
+// preview line. Flex, grid, and contents stay out of the reader.
+var safeDisplayValues = map[string]bool{
+	"block": true, "inline": true, "inline-block": true, "inline-table": true, "list-item": true, "none": true,
+	"table": true, "table-cell": true, "table-row": true, "table-row-group": true,
 }
 
 var (
@@ -72,6 +114,11 @@ var (
 	negativeCSSValue = regexp.MustCompile(`(^|[\s(,])-(\d|\.\d)`)
 	cssDigits        = regexp.MustCompile(`^\d{1,4}$`)
 	dataImageSource  = regexp.MustCompile(`^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$`)
+	cssImportant     = regexp.MustCompile(`(?i)\s*!\s*important\s*$`)
+	alignValue       = regexp.MustCompile(`^(?i:left|center|right|justify)$`)
+	valignValue      = regexp.MustCompile(`^(?i:top|middle|bottom|baseline)$`)
+	colorValue       = regexp.MustCompile(`^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$`)
+	lengthValue      = regexp.MustCompile(`^\d{1,4}(\.\d{1,2})?(%|px)?$`)
 )
 
 // sanitizeEmailHTML prepares received HTML for the reader. It reports whether
@@ -116,7 +163,7 @@ func (s *htmlSanitizer) node(node *html.Node) []*html.Node {
 	}
 	name := strings.ToLower(node.Data)
 	if droppedEmailElements[name] {
-		s.removed = s.removed || activeEmailElements[name] || name == "meta" && hasAttribute(node, "http-equiv")
+		s.removed = s.removed || activeEmailElements[name] || name == "meta" && activeMetaHeaders[strings.ToLower(strings.TrimSpace(attributeValue(node, "http-equiv")))]
 		return nil
 	}
 	children := make([]*html.Node, 0)
@@ -154,6 +201,8 @@ func (s *htmlSanitizer) node(node *html.Node) []*html.Node {
 			clean.Attr = append(clean.Attr, html.Attribute{Key: key, Val: value})
 		case key == "style":
 			s.style(clean, value)
+		case layoutAttributes[name][key] != nil && layoutAttributes[name][key].MatchString(strings.TrimSpace(value)):
+			clean.Attr = append(clean.Attr, html.Attribute{Key: key, Val: strings.TrimSpace(value)})
 		default:
 			s.flagActiveAttribute(key, value)
 		}
@@ -219,13 +268,38 @@ func (s *htmlSanitizer) image(node, clean *html.Node) bool {
 	return true
 }
 
-func hasAttribute(node *html.Node, key string) bool {
+func attributeValue(node *html.Node, key string) string {
 	for _, attribute := range node.Attr {
 		if strings.EqualFold(attribute.Key, key) {
-			return true
+			return attribute.Val
 		}
 	}
-	return false
+	return ""
+}
+
+// ReferencesRemoteImage reports whether reader HTML produced by the
+// sanitizer holds an inert remote image with exactly this source, so the
+// image proxy fetches only what the message itself shows.
+func ReferencesRemoteImage(sanitized, source string) bool {
+	tokenizer := html.NewTokenizer(strings.NewReader(sanitized))
+	for {
+		switch tokenizer.Next() {
+		case html.ErrorToken:
+			return false
+		case html.StartTagToken, html.SelfClosingTagToken:
+			name, more := tokenizer.TagName()
+			if string(name) != "img" {
+				continue
+			}
+			for more {
+				var key, value []byte
+				key, value, more = tokenizer.TagAttr()
+				if string(key) == "data-remote-src" && string(value) == source {
+					return true
+				}
+			}
+		}
+	}
 }
 
 func (s *htmlSanitizer) flagActiveAttributes(node *html.Node) {
@@ -303,10 +377,11 @@ func sanitizeCSS(value string) (string, bool) {
 		}
 		property, raw, ok := strings.Cut(declaration, ":")
 		property = strings.ToLower(strings.TrimSpace(property))
-		raw = strings.TrimSpace(raw)
+		raw = cssImportant.ReplaceAllString(strings.Join(strings.Fields(raw), " "), "")
 		lower := strings.ToLower(raw)
 		if !ok || !safeCSSProperties[property] || raw == "" || len(raw) > 200 || !safeCSSValue.MatchString(raw) ||
-			negativeCSSValue.MatchString(raw) || cssCallsUnsafeFunction(lower) {
+			negativeCSSValue.MatchString(raw) || cssCallsUnsafeFunction(lower) ||
+			property == "display" && !safeDisplayValues[lower] {
 			active = active || cssLoadsOrRuns(strings.ToLower(declaration))
 			continue
 		}

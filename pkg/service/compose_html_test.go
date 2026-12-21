@@ -167,7 +167,7 @@ func TestReaderSanitizerKeepsInlineImagesAndBlocksRemoteOnes(t *testing.T) {
 // presentational markup every newsletter carries must not raise it.
 func TestReaderSanitizerFlagsOnlyActiveContent(t *testing.T) {
 	benign := `<html><head><title>Deals</title><meta charset="utf-8"><style>p{color:red}</style></head><body><center><table border="1" width="600" align="center" bgcolor="#fff" cellpadding="4" class="x" id="y"><tr><td valign="top" style="display:block;color:#c00">Item</td></tr></table><img src="cid:a@b" border="0" class="logo"></center></body></html>`
-	if output, removed, _ := sanitizeEmailHTML(benign); removed || !strings.Contains(output, `style="color: #c00"`) {
+	if output, removed, _ := sanitizeEmailHTML(benign); removed || !strings.Contains(output, `style="display: block; color: #c00"`) {
 		t.Fatalf("benign newsletter markup flagged removed=%v: %s", removed, output)
 	}
 	for _, active := range []string{

@@ -147,6 +147,7 @@ func (h *Handler) registerAPI(api apiRouter) {
 	api.handle("GET /api/v1/workspace/mail/messages/{id}/eml", h.apiWorkspaceMailEML)
 	api.handle("GET /api/v1/workspace/mail/messages/{id}/attachments/{part}", h.apiWorkspaceMailAttachment)
 	api.handle("GET /api/v1/workspace/mail/messages/{id}/attachments/{part}/preview", h.apiWorkspaceMailAttachmentPreview)
+	api.handle("GET /api/v1/workspace/mail/messages/{id}/remote-image", h.apiWorkspaceMailRemoteImage)
 	api.handle("GET /api/v1/workspace/folders", h.apiWorkspaceFolders)
 	api.handle("GET /api/v1/workspace/folders/{id}/export", h.apiWorkspaceFolderExport)
 	api.handle("POST /api/v1/workspace/folders", h.apiWorkspaceCreateFolder)
