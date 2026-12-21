@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lkarlslund/veksel/pkg/httpservice"
 	"github.com/lkarlslund/veksel/pkg/model"
 	"github.com/lkarlslund/veksel/pkg/protocolauth"
 	"github.com/lkarlslund/veksel/pkg/service"
@@ -131,6 +132,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.writeFault(w, http.StatusBadRequest, "ErrorInvalidRequest", "SOAP Body must contain one operation")
 		return
 	}
+	httpservice.NoteAccess(r.Context(), "user", userID)
+	if operation := body.Children[0].Name.Local; len(operation) <= 64 {
+		httpservice.NoteAccess(r.Context(), "operation", operation)
+	}
 	access := service.UserAccess(userID, "ews")
 	if body.Children[0].Name.Local == "GetStreamingEvents" {
 		h.getStreamingEvents(w, r, access, body.Children[0])
@@ -140,6 +145,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	response, err := h.dispatch(ctx, access, body.Children[0])
 	if err != nil {
 		code, message := ewsError(err)
+		httpservice.NoteAccess(r.Context(), "fault", code)
 		h.writeFault(w, http.StatusOK, code, message)
 		return
 	}

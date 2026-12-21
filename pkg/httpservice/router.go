@@ -2,6 +2,7 @@
 package httpservice
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -58,8 +59,16 @@ func Handler(listener config.HTTPListener, next http.Handler) http.Handler {
 			return
 		}
 		started := time.Now()
-		next.ServeHTTP(w, r)
-		fields := []any{"method", r.Method, "path", r.URL.Path, "service", service, "remote", r.RemoteAddr, "client", RequestClient(r).IP, "duration", time.Since(started)}
+		recorder := &accessRecorder{ResponseWriter: w}
+		notes := &accessNotes{}
+		next.ServeHTTP(recorder, r.WithContext(context.WithValue(r.Context(), accessNotesKey{}, notes)))
+		status := recorder.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		fields := []any{"method", r.Method, "path", r.URL.Path, "service", service, "remote", r.RemoteAddr, "client", RequestClient(r).IP,
+			"status", status, "bytes", recorder.bytes, "duration", time.Since(started)}
+		fields = append(fields, notes.fields...)
 		switch listener.LogLevel {
 		case "trace":
 			logger.Trace("HTTP request", fields...)
@@ -88,3 +97,51 @@ func hstsHeader(listener config.HTTPListener) string {
 	}
 	return value
 }
+
+type accessNotesKey struct{}
+
+// accessNotes collects the fields a service adds to its request's access
+// log line.
+type accessNotes struct {
+	fields []any
+}
+
+// NoteAccess adds a field, such as the authenticated user or the protocol
+// operation, to the access log line of the request ctx belongs to. It does
+// nothing when the listener does not log requests.
+func NoteAccess(ctx context.Context, key string, value any) {
+	if notes, ok := ctx.Value(accessNotesKey{}).(*accessNotes); ok {
+		notes.fields = append(notes.fields, key, value)
+	}
+}
+
+// accessRecorder records the response status and body size for the access
+// log. It keeps streaming responses working: Flush flushes the underlying
+// writer, and Unwrap lets http.ResponseController reach it.
+type accessRecorder struct {
+	http.ResponseWriter
+	status int
+	bytes  int64
+}
+
+func (a *accessRecorder) WriteHeader(status int) {
+	if a.status == 0 {
+		a.status = status
+	}
+	a.ResponseWriter.WriteHeader(status)
+}
+
+func (a *accessRecorder) Write(data []byte) (int, error) {
+	if a.status == 0 {
+		a.status = http.StatusOK
+	}
+	n, err := a.ResponseWriter.Write(data)
+	a.bytes += int64(n)
+	return n, err
+}
+
+func (a *accessRecorder) Flush() {
+	_ = http.NewResponseController(a.ResponseWriter).Flush()
+}
+
+func (a *accessRecorder) Unwrap() http.ResponseWriter { return a.ResponseWriter }

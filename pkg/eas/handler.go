@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lkarlslund/veksel/pkg/httpservice"
 	"github.com/lkarlslund/veksel/pkg/model"
 	"github.com/lkarlslund/veksel/pkg/protocolauth"
 	"github.com/lkarlslund/veksel/pkg/service"
@@ -166,10 +167,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Cmd and DeviceId are required", http.StatusBadRequest)
 		return
 	}
+	httpservice.NoteAccess(r.Context(), "user", userID)
 	if !supportedCommands[line.Command] {
 		http.Error(w, "command not implemented", http.StatusNotImplemented)
 		return
 	}
+	httpservice.NoteAccess(r.Context(), "command", line.Command)
 	command := &commandContext{ctx: r.Context(), access: service.UserAccess(userID, "eas"), userID: userID, line: line}
 	if err := h.readRequest(w, r, command); err != nil {
 		http.Error(w, "invalid WBXML request", http.StatusBadRequest)

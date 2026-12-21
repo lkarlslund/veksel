@@ -3,9 +3,13 @@ package httpservice
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lkarlslund/veksel/pkg/config"
+	logpkg "github.com/lkarlslund/veksel/pkg/log"
 )
 
 func TestServiceForPath(t *testing.T) {
@@ -98,5 +102,38 @@ func TestHandlerEmitsConfiguredHSTSOnlyForHTTPSClients(t *testing.T) {
 	Handler(listener, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/app", nil))
 	if got := response.Header().Get("Strict-Transport-Security"); got != "max-age=0" {
 		t.Fatalf("HSTS removal header = %q, want max-age=0", got)
+	}
+}
+
+// TestAccessLogNamesStatusSizeAndServiceNotes checks that an access log line
+// carries the response status and size and the fields the service noted,
+// and that a streaming handler can still flush through the recorder.
+func TestAccessLogNamesStatusSizeAndServiceNotes(t *testing.T) {
+	dir := t.TempDir()
+	if err := logpkg.Setup(dir, "text", logpkg.LevelOff, logpkg.LevelInfo); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = logpkg.Close() })
+	handler := Handler(config.HTTPListener{ID: "test", Services: []string{"ews"}, AccessLog: true}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		NoteAccess(r.Context(), "user", "alice")
+		NoteAccess(r.Context(), "operation", "SyncFolderItems")
+		if _, ok := w.(http.Flusher); !ok {
+			t.Error("recorder hides http.Flusher")
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("denied"))
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/EWS/Exchange.asmx", nil))
+	_ = logpkg.Close()
+	files, _ := filepath.Glob(filepath.Join(dir, "*"))
+	var text strings.Builder
+	for _, file := range files {
+		data, _ := os.ReadFile(file)
+		text.Write(data)
+	}
+	for _, want := range []string{"HTTP request", "status=401", "bytes=6", "user=alice", "operation=SyncFolderItems"} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("access log lacks %q:\n%s", want, text.String())
+		}
 	}
 }
