@@ -41,7 +41,7 @@ func (s *Session) cmdStartTLS(tag string, args []string) {
 	if err := handshakeTLS(tlsConn); err != nil {
 		// The stream is neither cleartext nor TLS now, so nothing more can
 		// be said to the client.
-		logger.Error("imap: STARTTLS handshake failed", "session", s.id, "error", err)
+		logger.Warn("imap: STARTTLS handshake failed", "session", s.id, "remote", s.conn.RemoteAddr().String(), "error", err)
 		s.curState = stateLogout
 		return
 	}

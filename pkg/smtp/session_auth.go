@@ -46,7 +46,7 @@ func (s *Session) cmdSTARTTLS() {
 	// Upgrade connection to TLS
 	s.tlsConn = tls.Server(s.conn, s.cfg.TLSConfig)
 	if err := s.tlsConn.Handshake(); err != nil {
-		logger.Error("smtp: STARTTLS handshake failed", "session", s.id, "error", err)
+		logger.Warn("smtp: STARTTLS handshake failed", "session", s.id, "remote", extractRemoteIP(s.conn), "error", err)
 		s.send(454, "TLS handshake failed")
 		return
 	}

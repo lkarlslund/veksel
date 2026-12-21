@@ -442,7 +442,7 @@ func (s *session) cmdStls(arg string) string {
 	// Upgrade connection to TLS
 	tlsConn := tls.Server(s.p.Underlying(), s.cfg.TLSConfig)
 	if err := tlsConn.Handshake(); err != nil {
-		s.logger.Error("pop3: STLS handshake failed", "error", err)
+		s.logger.Warn("pop3: STLS handshake failed", "remote", s.p.Underlying().RemoteAddr().String(), "error", err)
 		s.done = true
 		return ""
 	}

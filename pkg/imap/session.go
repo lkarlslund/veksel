@@ -183,7 +183,7 @@ func (s *Session) run() {
 	if s.cfg.TLSConfig != nil && s.cfg.ImplicitTLS {
 		tlsConn := tls.Server(s.conn, serverTLSConfig(s.cfg.TLSConfig))
 		if err := handshakeTLS(tlsConn); err != nil {
-			logger.Error("imap: TLS handshake failed", "session", s.id, "error", err)
+			logger.Warn("imap: TLS handshake failed", "session", s.id, "remote", s.conn.RemoteAddr().String(), "error", err)
 			return
 		}
 		s.conn = tlsConn

@@ -184,7 +184,7 @@ func (s *Session) run() {
 	if s.cfg.TLSConfig != nil && s.cfg.ImplicitTLS {
 		s.tlsConn = tls.Server(s.conn, s.cfg.TLSConfig)
 		if err := s.tlsConn.Handshake(); err != nil {
-			logger.Error("smtp: TLS handshake failed", "session", s.id, "error", err)
+			logger.Warn("smtp: TLS handshake failed", "session", s.id, "remote", extractRemoteIP(s.conn), "error", err)
 			return
 		}
 		s.conn = s.tlsConn
