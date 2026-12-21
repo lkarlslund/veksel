@@ -2,8 +2,10 @@
 package httpservice
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -117,7 +119,8 @@ func NoteAccess(ctx context.Context, key string, value any) {
 
 // accessRecorder records the response status and body size for the access
 // log. It keeps streaming responses working: Flush flushes the underlying
-// writer, and Unwrap lets http.ResponseController reach it.
+// writer, Hijack hands over the connection, and Unwrap lets
+// http.ResponseController reach the underlying writer.
 type accessRecorder struct {
 	http.ResponseWriter
 	status int
@@ -142,6 +145,16 @@ func (a *accessRecorder) Write(data []byte) (int, error) {
 
 func (a *accessRecorder) Flush() {
 	_ = http.NewResponseController(a.ResponseWriter).Flush()
+}
+
+// Hijack hands the connection over, as a WebSocket upgrade needs; the
+// access log then records 101 Switching Protocols.
+func (a *accessRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, rw, err := http.NewResponseController(a.ResponseWriter).Hijack()
+	if err == nil && a.status == 0 {
+		a.status = http.StatusSwitchingProtocols
+	}
+	return conn, rw, err
 }
 
 func (a *accessRecorder) Unwrap() http.ResponseWriter { return a.ResponseWriter }

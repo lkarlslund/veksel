@@ -107,7 +107,8 @@ func TestHandlerEmitsConfiguredHSTSOnlyForHTTPSClients(t *testing.T) {
 
 // TestAccessLogNamesStatusSizeAndServiceNotes checks that an access log line
 // carries the response status and size and the fields the service noted,
-// and that a streaming handler can still flush through the recorder.
+// and that streaming and WebSocket handlers can still flush and hijack
+// through the recorder.
 func TestAccessLogNamesStatusSizeAndServiceNotes(t *testing.T) {
 	dir := t.TempDir()
 	if err := logpkg.Setup(dir, "text", logpkg.LevelOff, logpkg.LevelInfo); err != nil {
@@ -119,6 +120,9 @@ func TestAccessLogNamesStatusSizeAndServiceNotes(t *testing.T) {
 		NoteAccess(r.Context(), "operation", "SyncFolderItems")
 		if _, ok := w.(http.Flusher); !ok {
 			t.Error("recorder hides http.Flusher")
+		}
+		if _, ok := w.(http.Hijacker); !ok {
+			t.Error("recorder hides http.Hijacker, which WebSocket upgrades need")
 		}
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte("denied"))
