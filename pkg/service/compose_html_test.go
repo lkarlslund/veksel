@@ -172,7 +172,7 @@ func TestReaderSanitizerFlagsOnlyActiveContent(t *testing.T) {
 	}
 	for _, active := range []string{
 		`<p onclick="x()">a</p>`, `<script>x()</script>`, `<iframe src="https://e.test"></iframe>`, `<form><input></form>`,
-		`<a href="javascript:x()">a</a>`, `<p style="background:url(https://t.test/p.gif)">a</p>`, `<meta http-equiv="refresh" content="0;url=https://e.test">`,
+		`<a href="javascript:x()">a</a>`, `<p style="width:expression(x())">a</p>`, `<meta http-equiv="refresh" content="0;url=https://e.test">`,
 		`<center onmouseover="x()">a</center>`, `<img src="javascript:x()">`,
 	} {
 		if _, removed, _ := sanitizeEmailHTML(active); !removed {

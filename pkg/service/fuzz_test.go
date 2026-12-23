@@ -41,7 +41,10 @@ func FuzzSanitizeHTML(f *testing.F) {
 	allowedAttributes := map[string]bool{
 		"href": true, "title": true, "colspan": true, "rowspan": true, "start": true, "type": true, "dir": true,
 		"style": true, "rel": true, "src": true, "data-remote-src": true, "alt": true, "width": true, "height": true,
+		"align": true, "valign": true, "bgcolor": true, "border": true, "cellpadding": true, "cellspacing": true, "span": true,
 	}
+	f.Add(`<style media="screen">@media (max-width:600px){.a{color:red!important}} body{margin:0} :host{display:none}</style><p class="a" id="b">x</p>`, false)
+	f.Add(`<style>p{color:"</style><script>x()</script>"}</style>`, false)
 	f.Fuzz(func(t *testing.T, input string, outgoing bool) {
 		var output string
 		if outgoing {
@@ -56,6 +59,21 @@ func FuzzSanitizeHTML(f *testing.F) {
 		}
 		var check func(node *html.Node)
 		check = func(node *html.Node) {
+			if node.Type == html.ElementNode && node.Data == "style" {
+				css := ""
+				if node.FirstChild != nil {
+					css = strings.ToLower(node.FirstChild.Data)
+				}
+				if outgoing || node.Attr != nil || node.FirstChild == nil || node.FirstChild.NextSibling != nil {
+					t.Fatalf("unexpected style element from %q as %q", input, output)
+				}
+				for _, unsafe := range []string{"url(", "expression(", "@import", "@font-face", ":host", "::slotted", "::part", "behavior", "javascript:", "<", "\\"} {
+					if strings.Contains(css, unsafe) {
+						t.Fatalf("stylesheet kept %q sanitizing %q as %q", unsafe, input, output)
+					}
+				}
+				return
+			}
 			if node.Type == html.ElementNode {
 				if !safeEmailElements[node.Data] && node.Data != "span" {
 					t.Fatalf("element <%s> survived sanitizing %q as %q", node.Data, input, output)
@@ -64,7 +82,8 @@ func FuzzSanitizeHTML(f *testing.F) {
 					t.Fatalf("foreign element %s:%s survived sanitizing %q", node.Namespace, node.Data, input)
 				}
 				for _, attribute := range node.Attr {
-					if !allowedAttributes[attribute.Key] || attribute.Namespace != "" {
+					selector := !outgoing && (attribute.Key == "class" || attribute.Key == "id")
+					if !allowedAttributes[attribute.Key] && !selector || attribute.Namespace != "" {
 						t.Fatalf("attribute %q survived sanitizing %q as %q", attribute.Key, input, output)
 					}
 					value := strings.ToLower(strings.Map(func(r rune) rune {

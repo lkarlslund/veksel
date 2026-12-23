@@ -20,6 +20,7 @@ func TestSanitizeEmailHTMLKeepsNewsletterLayout(t *testing.T) {
 		t.Fatal("the remote logo was not reported as blocked")
 	}
 	for _, want := range []string{
+		`<style>p{margin: 0}</style>`,
 		`<center>`,
 		`<table align="center" bgcolor="#fcf8f2" border="0" cellpadding="0" cellspacing="0" width="600">`,
 		`<td align="center" valign="top" width="50%" style="background: #ffffff; display: block; word-break: break-word; font-size: 20px; padding: 30px 12% 30px 12%">`,
@@ -29,7 +30,7 @@ func TestSanitizeEmailHTMLKeepsNewsletterLayout(t *testing.T) {
 			t.Errorf("sanitized HTML lacks %s:\n%s", want, output)
 		}
 	}
-	for _, unwanted := range []string{"javascript", "sideways", "100vw", "flex", "fonts.example.net", "<style", "data-x"} {
+	for _, unwanted := range []string{"javascript", "sideways", "100vw", "flex", "fonts.example.net", "data-x"} {
 		if strings.Contains(output, unwanted) {
 			t.Errorf("sanitized HTML kept %q:\n%s", unwanted, output)
 		}
@@ -39,8 +40,7 @@ func TestSanitizeEmailHTMLKeepsNewsletterLayout(t *testing.T) {
 func TestSanitizeEmailHTMLFlagsActiveContent(t *testing.T) {
 	for _, input := range []string{
 		`<meta http-equiv="refresh" content="0;url=https://example.net/"><p>x</p>`,
-		`<table><tr><td style="background:url(https://tracker.example.net/p.gif)">x</td></tr></table>`,
-		`<div style="background: #fff url('https://tracker.example.net/p.gif')">x</div>`,
+		`<div style="width: expression(alert(1))">x</div>`,
 		`<form action="https://example.net/"><input name="q"></form>`,
 	} {
 		output, removed, _ := sanitizeEmailHTML(input)
@@ -49,6 +49,21 @@ func TestSanitizeEmailHTMLFlagsActiveContent(t *testing.T) {
 		}
 		if strings.Contains(output, "url(") || strings.Contains(output, "<form") {
 			t.Errorf("%s: kept active content: %s", input, output)
+		}
+	}
+}
+
+// A background image is dropped like any remote resource the reader cannot
+// show, without the unsafe-content notice.
+func TestSanitizeEmailHTMLDropsBackgroundImagesQuietly(t *testing.T) {
+	for _, input := range []string{
+		`<table><tr><td style="background:url(https://tracker.example.net/p.gif);color:#111">x</td></tr></table>`,
+		`<div style="background: #fff url('https://tracker.example.net/p.gif')">x</div>`,
+		`<div style="background-image: image-set('https://tracker.example.net/p.gif' 1x)">x</div>`,
+	} {
+		output, removed, _ := sanitizeEmailHTML(input)
+		if removed || strings.Contains(output, "tracker") {
+			t.Errorf("%s: removed=%v output=%s", input, removed, output)
 		}
 	}
 }

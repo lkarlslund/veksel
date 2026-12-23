@@ -17,13 +17,16 @@ type htmlPolicy struct {
 }
 
 // htmlSanitizer drops everything outside the allowlist; removed reports only
-// active content (scripts, frames, forms, event handlers, script or
-// resource-loading URLs and CSS) so the reader's "unsafe content" notice is
-// not raised for the presentational markup every newsletter carries.
+// active content (scripts, frames, forms, event handlers, script URLs and
+// script-running CSS) so the reader's "unsafe content" notice is not raised
+// for the presentational markup and background images every newsletter
+// carries.
 type htmlSanitizer struct {
 	policy  htmlPolicy
 	removed bool
 	remote  bool
+	// styleBytes counts the stylesheet text kept so far.
+	styleBytes int
 }
 
 // safeEmailElements are kept with their (filtered) attributes; any other
@@ -78,8 +81,9 @@ var layoutAttributes = map[string]map[string]*regexp.Regexp{
 }
 
 // safeCSSProperties are presentational declarations allowed in style
-// attributes. Positioning, overflow, and anything that can load a resource
-// are excluded so message content cannot overlay the application; the
+// attributes. Positioning and anything that can load a resource are
+// excluded so message content cannot overlay the application; overflow and
+// visibility only clip or hide the message's own content. The
 // background shorthand passes only without an image, since sanitizeCSS
 // refuses every function but the color ones.
 var safeCSSProperties = map[string]bool{
@@ -90,16 +94,31 @@ var safeCSSProperties = map[string]bool{
 	"border-right": true, "border-right-color": true, "border-right-style": true, "border-right-width": true,
 	"border-spacing": true, "border-style": true, "border-top": true, "border-top-color": true,
 	"border-top-left-radius": true, "border-top-right-radius": true, "border-top-style": true,
-	"border-top-width": true, "border-width": true, "color": true, "direction": true, "display": true, "font": true,
+	"border-top-width": true, "border-width": true, "clear": true, "color": true, "direction": true, "display": true, "float": true, "font": true,
 	"font-family": true, "font-size": true, "font-style": true, "font-variant": true, "font-weight": true,
 	"height": true, "letter-spacing": true, "line-height": true, "list-style-type": true, "margin": true,
 	"margin-bottom": true, "margin-left": true, "margin-right": true, "margin-top": true, "max-height": true,
-	"max-width": true, "min-height": true, "min-width": true, "overflow-wrap": true, "padding": true,
+	"max-width": true, "min-height": true, "min-width": true, "opacity": true, "overflow": true, "overflow-wrap": true,
+	"overflow-x": true, "overflow-y": true, "padding": true,
 	"padding-bottom": true, "padding-left": true, "padding-right": true, "padding-top": true, "table-layout": true,
 	"text-align": true, "text-decoration": true, "text-decoration-color": true, "text-decoration-line": true,
-	"text-indent": true, "text-transform": true, "vertical-align": true, "white-space": true, "width": true,
+	"text-indent": true, "text-transform": true, "vertical-align": true, "visibility": true, "white-space": true, "width": true,
 	"word-break": true, "word-spacing": true, "word-wrap": true,
 }
+
+// cssKeywordValues limit the properties that take only keywords. Float and
+// clear stay inside the reader's canvas, which contains its floats.
+var cssKeywordValues = map[string]map[string]bool{
+	"display":    safeDisplayValues,
+	"float":      {"left": true, "right": true, "none": true},
+	"clear":      {"left": true, "right": true, "both": true, "none": true},
+	"overflow":   overflowValues,
+	"overflow-x": overflowValues,
+	"overflow-y": overflowValues,
+	"visibility": {"visible": true, "hidden": true, "collapse": true},
+}
+
+var overflowValues = map[string]bool{"visible": true, "hidden": true, "clip": true, "auto": true, "scroll": true}
 
 // safeDisplayValues are the display values a message may use: the block,
 // inline, and table flow newsletters lay out with, and none for the hidden
@@ -119,6 +138,8 @@ var (
 	valignValue      = regexp.MustCompile(`^(?i:top|middle|bottom|baseline)$`)
 	colorValue       = regexp.MustCompile(`^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$`)
 	lengthValue      = regexp.MustCompile(`^\d{1,4}(\.\d{1,2})?(%|px)?$`)
+	classValue       = regexp.MustCompile(`^\s*[A-Za-z0-9_\-]+(\s+[A-Za-z0-9_\-]+)*\s*$`)
+	idValue          = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_\-:.]{0,99}$`)
 )
 
 // sanitizeEmailHTML prepares received HTML for the reader. It reports whether
@@ -162,6 +183,9 @@ func (s *htmlSanitizer) node(node *html.Node) []*html.Node {
 		return nil
 	}
 	name := strings.ToLower(node.Data)
+	if name == "style" && !s.policy.outgoing {
+		return s.stylesheet(node)
+	}
 	if droppedEmailElements[name] {
 		s.removed = s.removed || activeEmailElements[name] || name == "meta" && activeMetaHeaders[strings.ToLower(strings.TrimSpace(attributeValue(node, "http-equiv")))]
 		return nil
@@ -191,6 +215,8 @@ func (s *htmlSanitizer) node(node *html.Node) []*html.Node {
 			clean.Attr = append(clean.Attr, html.Attribute{Key: "href", Val: strings.TrimSpace(value)})
 		case key == "title":
 			clean.Attr = append(clean.Attr, html.Attribute{Key: key, Val: value})
+		case s.keepsSelectorAttribute(key, value):
+			clean.Attr = append(clean.Attr, html.Attribute{Key: key, Val: strings.Join(strings.Fields(value), " ")})
 		case (name == "td" || name == "th") && (key == "colspan" || key == "rowspan") && cssDigits.MatchString(value):
 			clean.Attr = append(clean.Attr, html.Attribute{Key: key, Val: value})
 		case name == "ol" && key == "start" && cssDigits.MatchString(value):
@@ -257,6 +283,8 @@ func (s *htmlSanitizer) image(node, clean *html.Node) bool {
 		case key == "src":
 		case key == "alt" || key == "title":
 			clean.Attr = append(clean.Attr, html.Attribute{Key: key, Val: value})
+		case s.keepsSelectorAttribute(key, value):
+			clean.Attr = append(clean.Attr, html.Attribute{Key: key, Val: strings.Join(strings.Fields(value), " ")})
 		case (key == "width" || key == "height") && cssDigits.MatchString(value):
 			clean.Attr = append(clean.Attr, html.Attribute{Key: key, Val: value})
 		case key == "style":
@@ -266,6 +294,49 @@ func (s *htmlSanitizer) image(node, clean *html.Node) bool {
 		}
 	}
 	return true
+}
+
+// keepsSelectorAttribute reports a class or id the message's own
+// stylesheet rules select by. The reader keeps them, since its shadow root
+// confines those rules to the message; outgoing mail does not need them.
+func (s *htmlSanitizer) keepsSelectorAttribute(key, value string) bool {
+	switch {
+	case s.policy.outgoing:
+		return false
+	case key == "class":
+		return classValue.MatchString(value)
+	case key == "id":
+		return idValue.MatchString(value)
+	}
+	return false
+}
+
+// stylesheet keeps the safe rules of a <style> element for the reader. A
+// media attribute becomes an @media block around them.
+func (s *htmlSanitizer) stylesheet(node *html.Node) []*html.Node {
+	var text strings.Builder
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.TextNode {
+			text.WriteString(child.Data)
+		}
+	}
+	css, runs := sanitizeStylesheet(text.String())
+	s.removed = s.removed || runs
+	if media := strings.Join(strings.Fields(attributeValue(node, "media")), " "); css != "" && media != "" && !strings.EqualFold(media, "all") {
+		if !safeMediaCondition(media) {
+			return nil
+		}
+		css = "@media " + media + "{" + css + "}"
+	}
+	// Selectors and values never hold "<", so the text cannot end the
+	// style element early; the check keeps that true if either widens.
+	if css == "" || strings.Contains(css, "<") || s.styleBytes+len(css) > maxMessageStylesheet {
+		return nil
+	}
+	s.styleBytes += len(css)
+	clean := &html.Node{Type: html.ElementNode, Data: "style", DataAtom: atom.Style}
+	clean.AppendChild(&html.Node{Type: html.TextNode, Data: css})
+	return []*html.Node{clean}
 }
 
 func attributeValue(node *html.Node, key string) string {
@@ -366,33 +437,68 @@ func (s *htmlSanitizer) style(clean *html.Node, value string) {
 
 // sanitizeCSS keeps allowlisted declarations whose values cannot load
 // resources, call functions other than colors, or shift content outside its
-// box. It reports whether a dropped declaration was active: one that loads a
-// resource or runs script, as opposed to a merely unsupported layout rule.
+// box. It reports whether a dropped declaration would have run script; a
+// dropped background image or layout rule is not worth a notice.
+// A style attribute already outranks the reader's own rules, so !important
+// is dropped there.
 func sanitizeCSS(value string) (string, bool) {
 	var kept []string
 	active := false
 	for _, declaration := range strings.Split(value, ";") {
-		if strings.TrimSpace(declaration) == "" {
-			continue
+		safe, _, runs := sanitizeDeclaration(declaration)
+		if safe != "" {
+			kept = append(kept, safe)
 		}
-		property, raw, ok := strings.Cut(declaration, ":")
-		property = strings.ToLower(strings.TrimSpace(property))
-		raw = cssImportant.ReplaceAllString(strings.Join(strings.Fields(raw), " "), "")
-		lower := strings.ToLower(raw)
-		if !ok || !safeCSSProperties[property] || raw == "" || len(raw) > 200 || !safeCSSValue.MatchString(raw) ||
-			negativeCSSValue.MatchString(raw) || cssCallsUnsafeFunction(lower) ||
-			property == "display" && !safeDisplayValues[lower] {
-			active = active || cssLoadsOrRuns(strings.ToLower(declaration))
-			continue
-		}
-		kept = append(kept, property+": "+raw)
+		active = active || runs
 	}
 	return strings.Join(kept, "; "), active
 }
 
-func cssLoadsOrRuns(declaration string) bool {
-	for _, marker := range []string{"url(", "image-set(", "expression(", "javascript:", "@import", "behavior", "-moz-binding"} {
-		if strings.Contains(declaration, marker) {
+// sanitizeDeclarations keeps the safe declarations of a stylesheet rule
+// with their !important flags, which stylesheet rules need to outrank the
+// inline styles of the same message, and reports dropped script.
+func sanitizeDeclarations(block string) (string, bool) {
+	var kept []string
+	runs := false
+	for _, declaration := range strings.Split(block, ";") {
+		safe, important, script := sanitizeDeclaration(declaration)
+		runs = runs || script
+		if safe == "" {
+			continue
+		}
+		if important {
+			safe += " !important"
+		}
+		kept = append(kept, safe)
+	}
+	return strings.Join(kept, ";"), runs
+}
+
+// sanitizeDeclaration returns one allowlisted declaration in normal form,
+// whether it was marked !important, and, when it was dropped, whether it
+// would have run script.
+func sanitizeDeclaration(declaration string) (string, bool, bool) {
+	if strings.TrimSpace(declaration) == "" {
+		return "", false, false
+	}
+	property, raw, ok := strings.Cut(declaration, ":")
+	property = strings.ToLower(strings.TrimSpace(property))
+	raw = strings.Join(strings.Fields(raw), " ")
+	important := cssImportant.MatchString(raw)
+	raw = cssImportant.ReplaceAllString(raw, "")
+	lower := strings.ToLower(raw)
+	if !ok || !safeCSSProperties[property] || raw == "" || len(raw) > 200 || !safeCSSValue.MatchString(raw) ||
+		negativeCSSValue.MatchString(raw) || cssCallsUnsafeFunction(lower) ||
+		cssKeywordValues[property] != nil && !cssKeywordValues[property][lower] {
+		return "", false, cssRuns(strings.ToLower(declaration))
+	}
+	return property + ": " + raw, important, false
+}
+
+// cssRuns reports CSS that runs script in some browser.
+func cssRuns(css string) bool {
+	for _, marker := range []string{"expression(", "javascript:", "behavior", "-moz-binding"} {
+		if strings.Contains(css, marker) {
 			return true
 		}
 	}
